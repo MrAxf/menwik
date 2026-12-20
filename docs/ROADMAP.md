@@ -4,8 +4,8 @@
 
 ## Estado actual
 
-- **Hito en curso:** H4, `menwik setup` (tareas hechas y criterio de cierre probado en tests y a mano). Queda pendiente la prueba con un agente real, que cierra también H3.
-- **Siguiente tarea:** poner `menwik` en el PATH, ejecutar `menwik setup --agents claude` en un repo de prueba y comprobar desde Claude Code que `wiki_write` y `memory_add` funcionan. Después, empezar H5 (shell de la TUI).
+- **Hito en curso:** H5, TUI básica (tareas hechas; flujos probados con tests del modelo y la TUI arrancada a mano en un terminal real). Sigue pendiente la prueba con un agente real, que cierra H3 y H4.
+- **Siguiente tarea:** recorrer a mano en la TUI, con el teclado, el criterio de cierre de H5 (crear, editar con textarea y `$EDITOR`, renombrar, borrar, enlaces, memoria). Después, la prueba con Claude Code real y empezar H6 (imágenes en la TUI).
 - **Bloqueos:** ninguno
 
 ## Objetivo
@@ -147,14 +147,14 @@ Contenido de `.menwik/`: `menwik.db`, `config.toml`, `.gitignore` y `cache/` (cl
 **Criterio de cierre:** ejecutar `setup` dos veces seguidas no cambia nada la segunda vez, y `--remove` deja los archivos como estaban.
 
 ### H5: TUI básica
-- [ ] Shell de la aplicación con un layout de dos paneles: árbol de páginas, con la sección Memory, y vista Glamour. Barra de estado y ayuda con `bubbles/help`.
-- [ ] Búsqueda incremental (FTS) con saltos al resultado.
-- [ ] Editor con `textarea` y `e` para abrir `$EDITOR` mediante `tea.ExecProcess`. Al guardar se usa la versión optimista y, si hay conflicto, se avisa.
-- [ ] Crear, renombrar (actualizando los `[[links]]` entrantes) y borrar con confirmación.
-- [ ] Pantalla de memoria: objetivos, notas, cambio de estado y alta de notas.
-- [ ] Navegación por `[[links]]` y backlinks.
-- [ ] Recarga cuando otro proceso escribe, sondeando `PRAGMA data_version` cada 2 s.
-- [ ] Indicador y filtro de páginas en conflicto.
+- [x] Shell de la aplicación con un layout de dos paneles: árbol de páginas, con la sección Memory, y vista Glamour. Barra de estado y ayuda con `bubbles/help`.
+- [x] Búsqueda incremental (FTS) con saltos al resultado.
+- [x] Editor con `textarea` y `e` para abrir `$EDITOR` mediante `tea.ExecProcess`. Al guardar se usa la versión optimista y, si hay conflicto, se avisa.
+- [x] Crear, renombrar (actualizando los `[[links]]` entrantes) y borrar con confirmación.
+- [x] Pantalla de memoria: objetivos, notas, cambio de estado y alta de notas.
+- [x] Navegación por `[[links]]` y backlinks.
+- [x] Recarga cuando otro proceso escribe, sondeando `PRAGMA data_version` cada 2 s.
+- [x] Indicador y filtro de páginas en conflicto.
 
 **Criterio de cierre:** desde la TUI se puede gestionar la wiki completa sin usar la CLI.
 
@@ -215,6 +215,10 @@ _(Lo que surja fuera de alcance se anota aquí para decidir más adelante.)_
 - JSONC (comentarios o comas finales) en `.vscode/mcp.json` y otros: hoy `setup` se niega a editarlo y pide hacerlo a mano.
 - `setup --dry-run` imprime líneas de contexto de los archivos de configuración, que pueden contener tokens (p. ej. cabeceras `Authorization` en `~/.claude.json`). Valorar ocultar valores sensibles en el diff.
 - Si un archivo de configuración era `{}` antes de `setup`, `--remove` lo borra en vez de dejar `{}`.
+- TUI: en el editor y en los diálogos `ctrl+c` no sale (se sale con `esc` y después `q`); no se pueden escribir tabuladores en el `textarea` porque `tab` cambia de campo.
+- TUI: el estilo `dark` de Glamour muestra los `##` de los encabezados; valorar un estilo propio.
+- TUI: los `[[links]]` se ven como código inline con `↗`; no se pueden seguir con el ratón ni seleccionar dentro del texto (se usa el selector `l`).
+- `axf terminal send --text` llega como pegado (bracketed paste), así que no sirve para pulsar letras en pruebas automáticas de la TUI.
 
 ## Registro de sesiones
 | Fecha | Hito | Hecho | Pendiente / notas |
@@ -225,3 +229,4 @@ _(Lo que surja fuera de alcance se anota aquí para decidir más adelante.)_
 | 2026-12-20 | H2 | Migración 2 (`goals`, `memories` con `superseded_by`, `memories_fts(content, tags)` con triggers), `store` de objetivos y notas (`CreateGoal`, `ListGoals`, `SetGoalStatus`, `AddMemory` con `Supersedes`, `SearchMemories` con filtros), búsqueda unificada con `Kind` (`Search` = `SearchPages` + `SearchMemories`), páginas virtuales `memory` y `memory/<goal>` de solo lectura (`ErrReadOnly`, incluidas en `ListPages`, enlazables con backlinks), `Reindex` también de notas. CLI: `goal create/list/show/status`, `mem add/search` (`--agent`, por defecto `$MENWIK_AGENT` o `cli`; `-` lee de stdin), `search` muestra el tipo. Criterio de cierre probado en test y a mano | Notas superseded fuera de la búsqueda salvo `--all`. Ideas aparcadas: editar/borrar notas, objetivos jerárquicos, ranking mixto |
 | 2026-12-20 | H3 | `go-sdk` v1.9.1. `internal/mcpserver`: 11 herramientas con `mcp.AddTool` y structs tipados (`json` snake_case + `jsonschema`), `ReadOnlyHint` en las de lectura, instrucciones del servidor con el flujo. Identidad del agente en `updated_by`/`agent`/`created_by`. Conflicto de versión → resultado `isError` con versión esperada/actual, autor y contenido actual completo; pistas en errores de slug existente, solo lectura y no encontrado. `asset_get` devuelve `ImageContent` (o `EmbeddedResource` si no es imagen). `menwik mcp` (stdio). Tests con `NewInMemoryTransports` y prueba de humo por stdio con el binario | Criterio de cierre (Claude Code real) pendiente de prueba manual |
 | 2026-12-20 | H4 | Commit de H3. `internal/agents`: interfaz `Agent` (+ `Noter`), adaptadores claude/codex/gemini/copilot/vscode con scope project/user y `Detect` por binario en PATH o directorio de config, overlay `Files` (los agentes que comparten archivo componen sus cambios; `Apply` borra directorios que quedan vacíos), bloque Markdown entre marcadores (respeta CRLF), edición JSON por empalme de bytes (conserva orden, indentación y formato; solo se reescribe si cambia la entrada), edición textual de la tabla TOML `[mcp_servers.menwik]` validada con BurntSushi/toml, diff unificado propio. `menwik setup [--agents] [--scope] [--remove] [--dry-run]`; sin `--agents` usa los detectados; en scope user no exige proyecto. Golden files (11 casos) que comprueban también idempotencia y que `--remove` restaura byte a byte; `.gitattributes` con `-text` para testdata. Probado a mano en un repo de prueba | Prueba con Claude Code real pendiente (cierra H3). Ideas aparcadas: bloque compartido de Copilot, instrucciones repetidas en Copilot CLI, JSONC, secretos en el diff, `{}` borrado |
+| 2026-12-20 | H5 | Charm v2 (`bubbletea` v2.4.1, `bubbles` v2.2.2, `lipgloss` v2.1.1, `glamour` v2.1.0). Store: `RenamePage` (reescribe los `[[links]]` entrantes como nueva versión con revisión; el título por defecto sigue al slug), `SetConflict`, guardar limpia `conflict`, `Watcher` con `PRAGMA data_version` sobre una conexión fija. `markdown.ReplaceLinks`/`RewriteLinks` (respetan código). `internal/tui`: árbol jerárquico con carpetas sintéticas y sección Memory, visor Glamour (dark/light según `BackgroundColorMsg`) con cabecera y backlinks, búsqueda incremental con debounce de 150 ms, editor `textarea` (`i`) y `$EDITOR` (`e`, `ctrl+e` desde el editor) con diálogo de conflicto (sobrescribir / descartar y recargar / seguir), crear/renombrar/borrar con confirmación, selector de enlaces y backlinks con historial (`backspace`), pantalla de memoria (objetivos, estado, alta de notas y objetivos), recarga cada 2 s, filtro e indicador de conflictos, ayuda con `bubbles/help`. `menwik` sin argumentos abre la TUI (autor `$MENWIK_AGENT` o `tui`). Tests del modelo sin terminal. Arrancada en un terminal real: render, navegación, recarga ante `menwik mem add` y salida | Recorrido manual completo con teclado pendiente (las letras no se pueden enviar con `axf`). Ideas aparcadas: `ctrl+c` en editor, tabuladores, estilo de encabezados, enlaces en el texto |

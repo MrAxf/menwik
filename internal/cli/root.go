@@ -15,9 +15,10 @@ func NewRootCmd() *cobra.Command {
 		Long:         "menwik keeps a project's wiki and the shared memory of its coding agents in .menwik/,\nreachable from a TUI and from an MCP server.",
 		Version:      buildinfo.Get().Version,
 		SilenceUsage: true,
-		// Without arguments menwik will open the TUI (H5); for now, show help.
+		// Without a subcommand menwik opens the TUI.
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return cmd.Help()
+			return runTUI(cmd)
 		},
 	}
 	root.SetVersionTemplate(buildinfo.Get().String() + "\n")

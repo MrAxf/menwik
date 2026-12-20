@@ -75,3 +75,47 @@ func parseTime(s string) time.Time {
 	t, _ := time.Parse(time.RFC3339Nano, s)
 	return t
 }
+
+// Watcher reports whether another connection or process has committed
+// changes to the database since the last check.
+type Watcher struct {
+	conn *sql.Conn
+	last int64
+}
+
+// NewWatcher pins a connection for PRAGMA data_version, whose value is only
+// comparable within one connection.
+func (s *Store) NewWatcher(ctx context.Context) (*Watcher, error) {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	w := &Watcher{conn: conn}
+	if w.last, err = w.version(ctx); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return w, nil
+}
+
+func (w *Watcher) version(ctx context.Context) (int64, error) {
+	var v int64
+	err := w.conn.QueryRowContext(ctx, `PRAGMA data_version`).Scan(&v)
+	return v, err
+}
+
+// Changed reports whether the database changed since the previous call (or
+// since the watcher was created). Writes made through the same Store count
+// as changes too, because they use other pooled connections.
+func (w *Watcher) Changed(ctx context.Context) (bool, error) {
+	v, err := w.version(ctx)
+	if err != nil {
+		return false, err
+	}
+	changed := v != w.last
+	w.last = v
+	return changed, nil
+}
+
+// Close releases the pinned connection.
+func (w *Watcher) Close() error { return w.conn.Close() }

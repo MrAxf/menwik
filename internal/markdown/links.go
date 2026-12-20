@@ -73,3 +73,92 @@ func stripInlineCode(line string) string {
 		line = line[start+n+closing+n:]
 	}
 }
+
+// RewriteLinks returns content with every [[from]] link, including the
+// [[from|text]] and [[from#anchor]] forms, pointing to the slug to instead.
+// The target is compared case-insensitively. Links inside fenced code blocks
+// and inline code are left untouched.
+func RewriteLinks(content, from, to string) string {
+	from = strings.ToLower(strings.TrimSpace(from))
+	return ReplaceLinks(content, func(l Link) string {
+		if l.Target != from {
+			return l.Raw
+		}
+		return "[[" + to + l.Rest + "]]"
+	})
+}
+
+// Link is a [[target#anchor|text]] link found by ReplaceLinks.
+type Link struct {
+	Raw    string // the whole link, brackets included
+	Target string // the slug, lowercased and trimmed
+	Rest   string // what follows the slug inside the brackets: "#anchor", "|text" or ""
+	Text   string // the text after "|", or the target as written (with its anchor)
+}
+
+// ReplaceLinks replaces every [[...]] link of content outside code blocks
+// and inline code with what fn returns for it.
+func ReplaceLinks(content string, fn func(Link) string) string {
+	lines := strings.Split(content, "\n")
+	fence := ""
+	for i, line := range lines {
+		trimmed := strings.TrimLeft(line, " ")
+		if fence != "" {
+			if strings.HasPrefix(trimmed, fence) {
+				fence = ""
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			fence = trimmed[:3]
+			continue
+		}
+		lines[i] = replaceInLine(line, fn)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// replaceInLine replaces the links of one line outside its inline code spans.
+func replaceInLine(line string, fn func(Link) string) string {
+	var b strings.Builder
+	for {
+		start := strings.IndexByte(line, '`')
+		if start < 0 {
+			b.WriteString(replaceInText(line, fn))
+			return b.String()
+		}
+		n := 1
+		for start+n < len(line) && line[start+n] == '`' {
+			n++
+		}
+		closing := strings.Index(line[start+n:], strings.Repeat("`", n))
+		if closing < 0 {
+			b.WriteString(replaceInText(line, fn))
+			return b.String()
+		}
+		end := start + n + closing + n
+		b.WriteString(replaceInText(line[:start], fn))
+		b.WriteString(line[start:end])
+		line = line[end:]
+	}
+}
+
+func replaceInText(s string, fn func(Link) string) string {
+	return wikiLink.ReplaceAllStringFunc(s, func(m string) string {
+		inner := m[2 : len(m)-2]
+		cut := len(inner)
+		if i := strings.IndexAny(inner, "|#"); i >= 0 {
+			cut = i
+		}
+		l := Link{Raw: m, Target: strings.ToLower(strings.TrimSpace(inner[:cut])), Rest: inner[cut:]}
+		dest, text, _ := strings.Cut(inner, "|")
+		l.Text = strings.TrimSpace(text)
+		if l.Text == "" {
+			l.Text = strings.TrimSpace(dest)
+		}
+		if l.Target == "" {
+			return m
+		}
+		return fn(l)
+	})
+}

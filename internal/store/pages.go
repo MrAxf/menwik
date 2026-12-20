@@ -154,20 +154,13 @@ func (s *Store) UpdatePage(ctx context.Context, in PageInput, expectedVersion in
 		if cur.Version != expectedVersion {
 			return &ConflictError{Expected: expectedVersion, Current: cur}
 		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO page_revisions (page_id, version, content, updated_at, updated_by)
-			 VALUES (?, ?, ?, ?, ?)`,
-			cur.ID, cur.Version, cur.Content, formatTime(cur.UpdatedAt), cur.UpdatedBy); err != nil {
+		if err := s.saveRevision(ctx, tx, cur); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx,
-			`DELETE FROM page_revisions WHERE page_id = ? AND version NOT IN (
-				SELECT version FROM page_revisions WHERE page_id = ? ORDER BY version DESC LIMIT ?)`,
-			cur.ID, cur.ID, s.maxRevisions); err != nil {
-			return err
-		}
+		// Saving a page resolves its sync conflict: the editor has seen the
+		// markers and chosen what to keep.
 		res, err := tx.ExecContext(ctx,
-			`UPDATE pages SET title = ?, content = ?, version = version + 1, updated_at = ?, updated_by = ?
+			`UPDATE pages SET title = ?, content = ?, version = version + 1, conflict = 0, updated_at = ?, updated_by = ?
 			 WHERE id = ? AND version = ?`,
 			title, in.Content, now(), in.Author, cur.ID, expectedVersion)
 		if err != nil {
@@ -183,6 +176,129 @@ func (s *Store) UpdatePage(ctx context.Context, in PageInput, expectedVersion in
 		return err
 	})
 	return page, err
+}
+
+// saveRevision stores the current content of a page as a revision and prunes
+// the oldest ones beyond the limit.
+func (s *Store) saveRevision(ctx context.Context, tx *sql.Tx, cur *Page) error {
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO page_revisions (page_id, version, content, updated_at, updated_by)
+		 VALUES (?, ?, ?, ?, ?)`,
+		cur.ID, cur.Version, cur.Content, formatTime(cur.UpdatedAt), cur.UpdatedBy); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx,
+		`DELETE FROM page_revisions WHERE page_id = ? AND version NOT IN (
+			SELECT version FROM page_revisions WHERE page_id = ? ORDER BY version DESC LIMIT ?)`,
+		cur.ID, cur.ID, s.maxRevisions)
+	return err
+}
+
+// RenamePage moves a page to a new slug and rewrites the [[links]] of the
+// pages that pointed to the old one, each as a new version recorded under
+// author. It returns the renamed page and the slugs of the rewritten pages.
+// The renamed page keeps its version; a title that was the default (the last
+// segment of the old slug) follows the new slug.
+func (s *Store) RenamePage(ctx context.Context, from, to, author string) (*Page, []string, error) {
+	oldSlug, err := NormalizeSlug(from)
+	if err != nil {
+		return nil, nil, err
+	}
+	newSlug, err := NormalizeSlug(to)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, sl := range []string{oldSlug, newSlug} {
+		if IsMemorySlug(sl) {
+			return nil, nil, readOnlyError(sl)
+		}
+	}
+	if oldSlug == newSlug {
+		p, err := s.GetPage(ctx, oldSlug)
+		return p, nil, err
+	}
+	var (
+		page    *Page
+		touched []string
+	)
+	err = s.withTx(ctx, func(tx *sql.Tx) error {
+		if _, err := getPage(ctx, tx, oldSlug); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx,
+			`UPDATE pages SET slug = ?, title = CASE WHEN title = ? THEN ? ELSE title END
+			 WHERE slug = ? AND NOT EXISTS (SELECT 1 FROM pages WHERE slug = ?)`,
+			newSlug, path.Base(oldSlug), path.Base(newSlug), oldSlug, newSlug)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("page %q: %w", newSlug, ErrExists)
+		}
+		rows, err := tx.QueryContext(ctx,
+			`SELECT DISTINCT p.slug FROM links l JOIN pages p ON p.id = l.from_page_id
+			 WHERE l.to_slug = ? ORDER BY p.slug`, oldSlug)
+		if err != nil {
+			return err
+		}
+		var linking []string
+		for rows.Next() {
+			var sl string
+			if err := rows.Scan(&sl); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			linking = append(linking, sl)
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		ts := now()
+		for _, sl := range linking {
+			cur, err := getPage(ctx, tx, sl)
+			if err != nil {
+				return err
+			}
+			content := markdown.RewriteLinks(cur.Content, oldSlug, newSlug)
+			if content == cur.Content {
+				continue
+			}
+			if err := s.saveRevision(ctx, tx, cur); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE pages SET content = ?, version = version + 1, updated_at = ?, updated_by = ? WHERE id = ?`,
+				content, ts, author, cur.ID); err != nil {
+				return err
+			}
+			if err := writeLinks(ctx, tx, cur.ID, content); err != nil {
+				return err
+			}
+			touched = append(touched, cur.Slug)
+		}
+		page, err = getPage(ctx, tx, newSlug)
+		return err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return page, touched, nil
+}
+
+// SetConflict marks or clears the sync conflict flag of a page.
+func (s *Store) SetConflict(ctx context.Context, slug string, conflict bool) error {
+	n, err := NormalizeSlug(slug)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE pages SET conflict = ? WHERE slug = ?`, conflict, n)
+	if err != nil {
+		return err
+	}
+	if c, _ := res.RowsAffected(); c == 0 {
+		return fmt.Errorf("page %q: %w", n, ErrNotFound)
+	}
+	return nil
 }
 
 func pageTitle(slug, title string) string {
