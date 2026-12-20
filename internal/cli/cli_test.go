@@ -184,3 +184,17 @@ func TestMemAddFromStdin(t *testing.T) {
 		t.Errorf("note = %+v, %v", m, err)
 	}
 }
+
+func TestMCPCommand(t *testing.T) {
+	out, err := run(t, "mcp", "--help")
+	if err != nil {
+		t.Fatalf("mcp --help: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "Model Context") || !strings.Contains(out, "MENWIK_AGENT") {
+		t.Errorf("help = %q", out)
+	}
+	// Without a project the server must fail before touching stdio.
+	if _, err := run(t, "mcp", "--project", t.TempDir()); err == nil {
+		t.Error("mcp without .menwik: want an error")
+	}
+}

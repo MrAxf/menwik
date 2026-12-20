@@ -4,8 +4,8 @@
 
 ## Estado actual
 
-- **Hito en curso:** H3, Servidor MCP
-- **Siguiente tarea:** `menwik mcp` con stdio y la lista de herramientas, con esquemas tipados (consultar antes el go-sdk de MCP con Context7).
+- **Hito en curso:** H3, Servidor MCP (tareas hechas; falta el criterio de cierre con un agente real)
+- **Siguiente tarea:** probar `menwik mcp` desde Claude Code (`claude mcp add menwik -- <ruta>/menwik mcp --project <dir>`) y, si va bien, empezar H4 con la interfaz `Agent{Detect, Install, Remove}`.
 - **Bloqueos:** ninguno
 
 ## Objetivo
@@ -33,6 +33,7 @@ Se accede a ella desde una **TUI** (ecosistema Charm) pensada para personas y de
 | MCP | SDK oficial `github.com/modelcontextprotocol/go-sdk` v1.9.1 (paquete `.../mcp`: `NewServer`, `AddTool`, `StdioTransport`, `NewInMemoryTransports`), transporte stdio |
 | GitHub | Uso del CLI `git` mediante `os/exec`, así se aprovechan las credenciales que ya tiene el usuario. No se usa go-git ni la API REST, porque la wiki de GitHub no tiene API |
 | Build y CI | `Taskfile.yml` (`build`, `test`, `lint`); versión inyectada con `-ldflags -X .../internal/buildinfo.*`. CI con `actions/checkout@v6`, `setup-go@v6`, `golangci-lint-action@v9` (golangci-lint v2.13, config `version: "2"`) |
+| Identidad MCP | `MENWIK_AGENT` tiene prioridad; si no está, `clientInfo.name` del handshake; si tampoco, `mcp` |
 | Idioma | El código, la CLI y la TUI en inglés; la documentación en el idioma que se quiera |
 
 ## Alcance
@@ -125,10 +126,10 @@ Contenido de `.menwik/`: `menwik.db`, `config.toml`, `.gitignore` y `cache/` (cl
 **Criterio de cierre:** una nota añadida con `menwik mem add` aparece en `menwik search` y en la página `memory/<goal>`.
 
 ### H3: Servidor MCP
-- [ ] `menwik mcp` con stdio y la lista de herramientas de arriba, con esquemas tipados.
-- [ ] Identidad del agente (clientInfo o env) guardada en `updated_by` y `agent`.
-- [ ] Errores claros ante un conflicto de versión, devolviendo el contenido actual para que el agente reintente.
-- [ ] Test de integración con el cliente del SDK sobre transporte en memoria.
+- [x] `menwik mcp` con stdio y la lista de herramientas de arriba, con esquemas tipados.
+- [x] Identidad del agente (clientInfo o env) guardada en `updated_by` y `agent`.
+- [x] Errores claros ante un conflicto de versión, devolviendo el contenido actual para que el agente reintente.
+- [x] Test de integración con el cliente del SDK sobre transporte en memoria.
 
 **Criterio de cierre:** un agente real (Claude Code) lee y escribe páginas y memoria mediante el MCP.
 
@@ -216,3 +217,4 @@ _(Lo que surja fuera de alcance se anota aquí para decidir más adelante.)_
 | 2026-12-20 | H0 | Repo git, módulo, `cobra` con raíz y `version` (+ `--version`), `internal/buildinfo`, test, Taskfile, `.golangci.yml`, CI linux/windows. `menwik version` probado en Windows y Linux (WSL) | Sin commit ni remoto aún, el CI no se ha ejecutado. `task` y `golangci-lint` no están instalados en local |
 | 2026-12-20 | H1 | `internal/project` (Find/Init, `config.toml` con BurntSushi/toml, detección de la wiki de GitHub desde `.git/config` incl. worktrees), `internal/markdown.ExtractLinks`, `internal/store` (WAL + `_txlock=immediate`, migraciones por `user_version`, páginas con versión optimista y `ConflictError`, revisiones con poda, tags, links/backlinks, FTS5 con bm25 y snippet, `Reindex`, assets con dedupe sha256), comandos `init`, `search`, `reindex` y flag `--project`. Tests de concurrencia (2 stores, 16 escritores) | Reintento ante `SQLITE_BUSY` al migrar una base nueva (el paso a WAL no respeta `busy_timeout`). Añadido el preset `std-error-handling` a `.golangci.yml`; `golangci-lint` sigue sin probarse en local |
 | 2026-12-20 | H2 | Migración 2 (`goals`, `memories` con `superseded_by`, `memories_fts(content, tags)` con triggers), `store` de objetivos y notas (`CreateGoal`, `ListGoals`, `SetGoalStatus`, `AddMemory` con `Supersedes`, `SearchMemories` con filtros), búsqueda unificada con `Kind` (`Search` = `SearchPages` + `SearchMemories`), páginas virtuales `memory` y `memory/<goal>` de solo lectura (`ErrReadOnly`, incluidas en `ListPages`, enlazables con backlinks), `Reindex` también de notas. CLI: `goal create/list/show/status`, `mem add/search` (`--agent`, por defecto `$MENWIK_AGENT` o `cli`; `-` lee de stdin), `search` muestra el tipo. Criterio de cierre probado en test y a mano | Notas superseded fuera de la búsqueda salvo `--all`. Ideas aparcadas: editar/borrar notas, objetivos jerárquicos, ranking mixto |
+| 2026-12-20 | H3 | `go-sdk` v1.9.1. `internal/mcpserver`: 11 herramientas con `mcp.AddTool` y structs tipados (`json` snake_case + `jsonschema`), `ReadOnlyHint` en las de lectura, instrucciones del servidor con el flujo. Identidad del agente en `updated_by`/`agent`/`created_by`. Conflicto de versión → resultado `isError` con versión esperada/actual, autor y contenido actual completo; pistas en errores de slug existente, solo lectura y no encontrado. `asset_get` devuelve `ImageContent` (o `EmbeddedResource` si no es imagen). `menwik mcp` (stdio). Tests con `NewInMemoryTransports` y prueba de humo por stdio con el binario | Criterio de cierre (Claude Code real) pendiente de prueba manual |
