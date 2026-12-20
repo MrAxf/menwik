@@ -1,0 +1,208 @@
+# menwik: hoja de ruta por hitos
+
+> Documento vivo. Al terminar cada sesión de trabajo, marca las tareas completadas (`[x]`), actualiza **Estado actual** y añade una entrada al **Registro de sesiones**.
+
+## Estado actual
+
+- **Hito en curso:** H1, Núcleo de almacenamiento y `init`
+- **Siguiente tarea:** `project`: localizar `.menwik` subiendo desde cwd, flag `--project`, leer y escribir `config.toml`.
+- **Bloqueos:** ninguno
+
+## Objetivo
+
+Los agentes de código pierden el contexto del proyecto entre sesiones y, cuando varios trabajan sobre un mismo objetivo, no tienen dónde dejar lo que han descubierto o decidido. **menwik** es un binario Go único que guarda, por proyecto, en `.menwik/`:
+
+1. una **wiki** en Markdown con la documentación del proyecto, indexada con SQLite FTS5, y
+2. una **memoria compartida** (notas agrupadas por objetivos) que se puede consultar y navegar desde la misma wiki.
+
+Se accede a ella desde una **TUI** (ecosistema Charm) pensada para personas y desde un **servidor MCP** (stdio) pensado para agentes. Puede importar y exportar Markdown e imágenes, sincronizarse con una carpeta y con la wiki de GitHub del repositorio.
+
+## Decisiones tomadas
+
+| Tema | Decisión |
+|---|---|
+| Fuente de verdad | **SQLite** (`.menwik/menwik.db`). Los `.md` solo existen al exportar o sincronizar |
+| Driver SQLite | `modernc.org/sqlite` v1.64.0, driver `"sqlite"` (Go puro, sin CGO; DSN con `_busy_timeout`, `_journal_mode=WAL`, `_foreign_keys=on`; comprobar en H1 que trae FTS5) |
+| Concurrencia | WAL + `busy_timeout` + **control optimista por versión** (`expected_version` al escribir). No hay locks |
+| Memoria | Notas (`fact`, `decision`, `progress`, `question`) con agente, etiquetas y un objetivo opcional; cada objetivo tiene un estado. No hay reparto de tareas ni claims |
+| Conflictos con GitHub | Merge de git; si hay conflicto, la página guarda los marcadores, queda con `conflict=1` y se resuelve editándola |
+| Agentes que se configuran | Claude Code, Codex CLI, Gemini CLI, Copilot CLI y VS Code |
+| Módulo | `github.com/MrAxf/menwik` (Go 1.27) |
+| CLI | `cobra` (`github.com/spf13/cobra` v1.10.2) |
+| TUI | Bubble Tea v2 + Bubbles + Lip Gloss + Glamour, todos bajo `charm.land/`: `bubbletea/v2` v2.4.1, `bubbles/v2` v2.2.2, `lipgloss/v2` v2.1.1, `glamour/v2` v2.1.0 (versiones a 2026-12-20) |
+| MCP | SDK oficial `github.com/modelcontextprotocol/go-sdk` v1.9.1 (paquete `.../mcp`: `NewServer`, `AddTool`, `StdioTransport`, `NewInMemoryTransports`), transporte stdio |
+| GitHub | Uso del CLI `git` mediante `os/exec`, así se aprovechan las credenciales que ya tiene el usuario. No se usa go-git ni la API REST, porque la wiki de GitHub no tiene API |
+| Build y CI | `Taskfile.yml` (`build`, `test`, `lint`); versión inyectada con `-ldflags -X .../internal/buildinfo.*`. CI con `actions/checkout@v6`, `setup-go@v6`, `golangci-lint-action@v9` (golangci-lint v2.13, config `version: "2"`) |
+| Idioma | El código, la CLI y la TUI en inglés; la documentación en el idioma que se quiera |
+
+## Alcance
+
+### Sí entra
+- `menwik init`: crea `.menwik/` (base de datos, `config.toml`, `.gitignore` para `cache/`) y detecta la wiki de GitHub a partir de `origin`.
+- `menwik setup`: registra el MCP y añade instrucciones a cada agente. Es idempotente, admite `--remove` y `--agents` y `--scope project|user`.
+- Wiki: páginas con slug jerárquico (`arch/storage`), título, etiquetas, enlaces `[[slug]]` con backlinks, imágenes guardadas como assets (BLOB en la base de datos) e historial de revisiones (las últimas N por página, solo como red de seguridad).
+- Memoria: objetivos y notas, con búsqueda FTS. En la wiki aparece una sección virtual **Memory** con una página de solo lectura por objetivo y la búsqueda es unificada.
+- Búsqueda FTS5 con bm25 y snippets, usando el tokenizador `unicode61 remove_diacritics 2`.
+- MCP: herramientas de wiki, memoria y assets. La identidad del agente sale de `clientInfo.name` del MCP o de `MENWIK_AGENT`.
+- TUI: navegar, ver Markdown renderizado, buscar, crear, editar (textarea interno o `$EDITOR`), renombrar y borrar páginas; ver y añadir memoria; ver conflictos.
+- Imágenes en la TUI: protocolos kitty, iTerm2 y sixel si el terminal los soporta, con half-blocks como alternativa. Se muestran en un **visor modal**.
+- Import y export de carpetas de Markdown con imágenes y front matter YAML. Sincronización bidireccional con una carpeta local y con `<repo>.wiki.git`.
+- `menwik reindex` y `menwik search` desde la CLI.
+
+### No entra (para evitar sobreingeniería)
+- Embeddings o búsqueda vectorial.
+- Servidor MCP por HTTP o SSE, autenticación o modo multiusuario remoto.
+- Interfaz web y editor WYSIWYG.
+- Edición colaborativa en tiempo real.
+- Imágenes inline dentro del scroll del Markdown (solo modal).
+- Asignación de tareas, locks o colas entre agentes.
+- Daemon o sincronización automática en segundo plano: la sincronización siempre se lanza a mano.
+- Otros backends (GitLab, Confluence, Notion) y render de Mermaid o diagramas.
+- Interfaz para navegar el historial de revisiones (solo `menwik page restore` en la CLI si sobra tiempo).
+- Borrar páginas desde el MCP: los agentes no borran.
+- Importar memoria desde GitHub: la memoria se exporta en un solo sentido.
+
+Si durante el desarrollo aparece algo que no está en **Sí entra**, se anota en **Ideas aparcadas** en lugar de implementarlo.
+
+## Arquitectura
+
+```
+cmd/menwik/main.go          # cobra root; sin argumentos abre la TUI
+internal/project/           # localizar .menwik subiendo desde cwd, config.toml
+internal/store/             # sqlite, migraciones, pages, revisions, links, tags, assets, goals, memories, search
+internal/markdown/          # front matter, parseo de [[links]] y ![](img), reescritura de rutas
+internal/mcpserver/         # registro de tools sobre store
+internal/agents/            # un adaptador por agente (claude, codex, gemini, copilot, vscode)
+internal/sync/              # fsdir (import/export/sync carpeta) y github (clon en .menwik/cache)
+internal/tui/               # modelos Bubble Tea por pantalla
+internal/tui/termimg/       # detección de protocolo y codificación kitty/iTerm2/sixel/halfblock
+```
+
+Contenido de `.menwik/`: `menwik.db`, `config.toml`, `.gitignore` y `cache/` (clon de la wiki de GitHub y caché de imágenes; no se versiona).
+
+### Esquema (resumen)
+- `pages(id, slug UNIQUE, title, content, version, conflict, created_at, updated_at, updated_by)`
+- `page_revisions(page_id, version, content, updated_at, updated_by)`, con poda a N revisiones.
+- `page_tags(page_id, tag)` y `links(from_page_id, to_slug)`
+- `assets(id, name UNIQUE, mime, sha256, data BLOB, created_at)`
+- `goals(id, slug UNIQUE, title, description, status[open|done|abandoned], created_by, timestamps)`
+- `memories(id, goal_id NULL, type, content, tags, agent, created_at, superseded_by NULL)`
+- `pages_fts(title, content)` y `memories_fts(content)`: FTS5 con *external content* y triggers.
+- `sync_state(target, key, base_hash, base_content)`: base del merge a tres bandas para la sincronización de carpeta y de GitHub.
+
+### Herramientas MCP
+`wiki_search`, `wiki_read` (devuelve el contenido, la versión y los backlinks), `wiki_list(prefix)`, `wiki_write(slug, title, content, tags, expected_version)`, `memory_add`, `memory_search`, `goal_create`, `goal_list`, `goal_get` (el objetivo con sus notas), `goal_set_status` y `asset_get` (devuelve ImageContent). Las instrucciones del servidor explican el flujo: buscar antes de escribir, registrar decisiones como memoria y documentar lo estable en la wiki.
+
+---
+
+## Hitos y tareas
+
+### H0: Bootstrap
+- [x] `git init`, `go mod init`, estructura de carpetas, `cobra` con el comando raíz y `version`.
+- [x] Comprobar las versiones estables y los import paths de Bubble Tea v2, go-sdk de MCP y modernc sqlite (con Context7).
+- [x] Makefile o Taskfile mínimo (`build`, `test`, `lint`) y CI en GitHub Actions (`go test` y `golangci-lint` en linux y windows).
+
+**Criterio de cierre:** `menwik version` funciona en Windows y Linux.
+
+### H1: Núcleo de almacenamiento y `init`
+- [ ] `project`: localizar `.menwik` subiendo desde cwd, más el flag `--project`; leer y escribir `config.toml`.
+- [ ] `store`: abrir la base con WAL, `busy_timeout`, `foreign_keys` y migraciones versionadas (`user_version`).
+- [ ] CRUD de páginas con versión optimista, revisiones con poda, etiquetas y extracción de enlaces al guardar.
+- [ ] FTS5 de páginas con triggers, búsqueda con bm25 y `snippet()`, y `reindex`.
+- [ ] Assets: alta por bytes o ruta, deduplicación por sha256 y lectura.
+- [ ] `menwik init` (con detección de la wiki de GitHub desde `.git/config`), `menwik search` y `menwik reindex`.
+- [ ] Tests de tabla para store, sobre todo de concurrencia: dos escritores con la misma `expected_version` → uno falla.
+
+**Criterio de cierre:** `menwik init` crea `.menwik/` y `menwik search` encuentra páginas creadas desde los tests.
+
+### H2: Memoria integrada
+- [ ] Tablas de objetivos y notas, FTS de notas, `superseded_by` para marcar notas obsoletas.
+- [ ] Búsqueda unificada (páginas y notas, con el tipo de resultado indicado).
+- [ ] Páginas virtuales `memory/<goal>`, renderizadas desde la base al leerlas y de solo lectura, con enlaces `[[memory/<goal>]]` utilizables desde la wiki.
+- [ ] Subcomandos de la CLI `menwik goal ...` y `menwik mem add/search` (útiles para scripts y pruebas).
+
+**Criterio de cierre:** una nota añadida con `menwik mem add` aparece en `menwik search` y en la página `memory/<goal>`.
+
+### H3: Servidor MCP
+- [ ] `menwik mcp` con stdio y la lista de herramientas de arriba, con esquemas tipados.
+- [ ] Identidad del agente (clientInfo o env) guardada en `updated_by` y `agent`.
+- [ ] Errores claros ante un conflicto de versión, devolviendo el contenido actual para que el agente reintente.
+- [ ] Test de integración con el cliente del SDK sobre transporte en memoria.
+
+**Criterio de cierre:** un agente real (Claude Code) lee y escribe páginas y memoria mediante el MCP.
+
+### H4: `menwik setup` para agentes
+- [ ] Interfaz `Agent{Detect, Install, Remove}` y un adaptador por agente. **Antes de implementar cada adaptador, verificar en su documentación el formato y la ruta de configuración:**
+  - Claude Code: `.mcp.json` (proyecto) o `~/.claude.json` (usuario), más una sección en `CLAUDE.md`.
+  - Codex CLI: `config.toml` (`[mcp_servers.menwik]`), más `AGENTS.md`.
+  - Gemini CLI: `.gemini/settings.json` (`mcpServers`), más `GEMINI.md`.
+  - Copilot CLI: su `mcp-config.json`, más `.github/copilot-instructions.md`.
+  - VS Code: `.vscode/mcp.json` (`servers`), más `.github/copilot-instructions.md`.
+- [ ] Editar los archivos de instrucciones de forma idempotente, entre marcadores `<!-- menwik:start --> … <!-- menwik:end -->`. Al tocar JSON y TOML, conservar las claves que ya existen.
+- [ ] `--dry-run` muestra el diff. Tests con golden files.
+
+**Criterio de cierre:** ejecutar `setup` dos veces seguidas no cambia nada la segunda vez, y `--remove` deja los archivos como estaban.
+
+### H5: TUI básica
+- [ ] Shell de la aplicación con un layout de dos paneles: árbol de páginas, con la sección Memory, y vista Glamour. Barra de estado y ayuda con `bubbles/help`.
+- [ ] Búsqueda incremental (FTS) con saltos al resultado.
+- [ ] Editor con `textarea` y `e` para abrir `$EDITOR` mediante `tea.ExecProcess`. Al guardar se usa la versión optimista y, si hay conflicto, se avisa.
+- [ ] Crear, renombrar (actualizando los `[[links]]` entrantes) y borrar con confirmación.
+- [ ] Pantalla de memoria: objetivos, notas, cambio de estado y alta de notas.
+- [ ] Navegación por `[[links]]` y backlinks.
+- [ ] Recarga cuando otro proceso escribe, sondeando `PRAGMA data_version` cada 2 s.
+- [ ] Indicador y filtro de páginas en conflicto.
+
+**Criterio de cierre:** desde la TUI se puede gestionar la wiki completa sin usar la CLI.
+
+### H6: Imágenes en la TUI
+- [ ] `termimg`: detectar el protocolo (variables `TERM`, `TERM_PROGRAM`, `KITTY_WINDOW_ID`, consulta DA1 de sixel) con la opción `--image-protocol` para forzarlo.
+- [ ] Codificadores kitty, iTerm2 y sixel, más half-block como alternativa. Al empezar el hito, evaluar si usar una librería existente (p. ej. `rasterm`) o implementarlos.
+- [ ] En el visor, las imágenes aparecen como marcadores `[img: nombre]` seleccionables; `enter` abre un modal que dibuja la imagen escalada y limpia el gráfico al cerrarse.
+- [ ] Añadir imágenes a una página desde la TUI (ruta de archivo → asset → inserta `![](assets/nombre)`).
+
+**Criterio de cierre:** la imagen se ve en kitty o WezTerm, en Windows Terminal (sixel) y, con half-block, en un terminal sin soporte gráfico.
+
+### H7: Import, export y sincronización con una carpeta
+- [ ] `markdown`: front matter (`title`, `tags`), conversión entre ruta y slug, y reescritura de rutas de imágenes en los dos sentidos (relativas ↔ `assets/<nombre>`).
+- [ ] `menwik export <dir>`: páginas como `.md`, imágenes en `assets/` y memoria en `memory/<goal>.md` (solo lectura).
+- [ ] `menwik import <dir>`: crea o actualiza páginas e importa las imágenes referenciadas. `--overwrite`/`--skip`.
+- [ ] `menwik sync <dir>`: bidireccional usando `sync_state` como base; si los dos lados cambiaron, merge a tres bandas (diff3) y, si hay conflicto, se guardan los marcadores y `conflict=1`.
+- [ ] Tests con carpetas temporales para los escenarios: solo local, solo base de datos, ambos, borrado en un lado.
+
+**Criterio de cierre:** exportar y volver a importar (`export` → `import`) deja el mismo contenido.
+
+### H8: Sincronización con la wiki de GitHub
+- [ ] Resolver la URL (`config.toml` o `origin` → `https://github.com/o/r.wiki.git`) y mantener un clon en `.menwik/cache/github-wiki`.
+- [ ] Correspondencia de nombres: slug `a/b` ↔ `a-b.md` (la wiki de GitHub es plana), guardando el slug original en un comentario o front matter; `Home.md` ↔ `home`; `_Sidebar.md` generado.
+- [ ] Flujo `menwik sync github`: exportar los cambios de la base al clon, commit, `git pull` (merge), importar el resultado (los conflictos se marcan) y `push` si no hay conflictos.
+- [ ] La memoria se publica en un solo sentido como `Memory-<goal>.md`.
+- [ ] Mensajes claros si la wiki no está inicializada en GitHub (hay que crear la primera página desde la web) o si no hay credenciales.
+- [ ] Tests contra un repositorio bare local que simula el remoto.
+
+**Criterio de cierre:** un cambio hecho en la web de GitHub y otro hecho en local acaban sincronizados en los dos lados.
+
+### H9: Pulido y publicación
+- [ ] README, `menwik --help` completo y un ejemplo de flujo multiagente.
+- [ ] Dogfooding: documentar menwik en su propio `.menwik`.
+- [ ] Configuración de goreleaser (binarios para windows, linux y darwin) e instalación con `go install`.
+
+---
+
+## Verificación de punta a punta
+1. `go test ./...`, que incluye los tests de store, MCP en memoria, setup con golden files, sincronización de carpetas y GitHub con un remoto bare.
+2. En un repositorio de prueba: `menwik init` → `menwik setup --agents claude` → abrir Claude Code y comprobar que `wiki_write` y `memory_add` funcionan → `menwik` (TUI) muestra la página y la nota.
+3. Concurrencia: lanzar dos `menwik mcp` en paralelo (dos agentes) escribiendo la misma página; uno recibe un conflicto de versión y la TUI refleja el cambio sin reiniciarse.
+4. Imágenes: `menwik import` de una carpeta con PNG y abrir el visor en kitty o WezTerm, Windows Terminal (sixel) y un terminal sin soporte (half-block).
+5. GitHub: `menwik sync github` contra una wiki real de prueba, editar en la web, volver a sincronizar y provocar un conflicto para comprobar que aparecen los marcadores y el indicador en la TUI.
+
+---
+
+## Ideas aparcadas
+_(Lo que surja fuera de alcance se anota aquí para decidir más adelante.)_
+
+## Registro de sesiones
+| Fecha | Hito | Hecho | Pendiente / notas |
+|---|---|---|---|
+| 2026-12-20 | — | Planificación inicial y creación de esta hoja de ruta | Empezar por H0 |
+| 2026-12-20 | H0 | Repo git, módulo, `cobra` con raíz y `version` (+ `--version`), `internal/buildinfo`, test, Taskfile, `.golangci.yml`, CI linux/windows. `menwik version` probado en Windows y Linux (WSL) | Sin commit ni remoto aún, el CI no se ha ejecutado. `task` y `golangci-lint` no están instalados en local |

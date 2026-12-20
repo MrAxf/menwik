@@ -1,0 +1,31 @@
+version: '3'
+
+vars:
+  PKG: github.com/MrAxf/menwik/internal/buildinfo
+  VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo dev
+  COMMIT:
+    sh: git rev-parse --short HEAD 2>/dev/null || echo unknown
+  DATE: '{{now | date "2006-01-02T15:04:05Z07:00"}}'
+  LDFLAGS: -s -w -X {{.PKG}}.Version={{.VERSION}} -X {{.PKG}}.Commit={{.COMMIT}} -X {{.PKG}}.Date={{.DATE}}
+
+tasks:
+  default:
+    cmds:
+      - task: build
+      - task: test
+
+  build:
+    desc: Build bin/menwik
+    cmds:
+      - go build -ldflags "{{.LDFLAGS}}" -o bin/menwik{{exeExt}} ./cmd/menwik
+
+  test:
+    desc: Run the test suite
+    cmds:
+      - go test ./...
+
+  lint:
+    desc: Run golangci-lint
+    cmds:
+      - golangci-lint run
