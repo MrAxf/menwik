@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "github": {
+      "type": "http",
+      "url": "https://example.com/mcp",
+      "tools": ["*"]
+    },
+    "menwik": {
+      "type": "local",
+      "command": "menwik",
+      "args": [
+        "mcp"
+      ],
+      "tools": [
+        "*"
+      ]
+    }
+  }
+}

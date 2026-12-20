@@ -1,0 +1,3 @@
+[mcp_servers.menwik]
+command = "menwik"
+args = ["mcp"]

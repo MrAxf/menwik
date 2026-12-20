@@ -4,8 +4,8 @@
 
 ## Estado actual
 
-- **Hito en curso:** H3, Servidor MCP (tareas hechas; falta el criterio de cierre con un agente real)
-- **Siguiente tarea:** probar `menwik mcp` desde Claude Code (`claude mcp add menwik -- <ruta>/menwik mcp --project <dir>`) y, si va bien, empezar H4 con la interfaz `Agent{Detect, Install, Remove}`.
+- **Hito en curso:** H4, `menwik setup` (tareas hechas y criterio de cierre probado en tests y a mano). Queda pendiente la prueba con un agente real, que cierra también H3.
+- **Siguiente tarea:** poner `menwik` en el PATH, ejecutar `menwik setup --agents claude` en un repo de prueba y comprobar desde Claude Code que `wiki_write` y `memory_add` funcionan. Después, empezar H5 (shell de la TUI).
 - **Bloqueos:** ninguno
 
 ## Objetivo
@@ -33,6 +33,7 @@ Se accede a ella desde una **TUI** (ecosistema Charm) pensada para personas y de
 | MCP | SDK oficial `github.com/modelcontextprotocol/go-sdk` v1.9.1 (paquete `.../mcp`: `NewServer`, `AddTool`, `StdioTransport`, `NewInMemoryTransports`), transporte stdio |
 | GitHub | Uso del CLI `git` mediante `os/exec`, así se aprovechan las credenciales que ya tiene el usuario. No se usa go-git ni la API REST, porque la wiki de GitHub no tiene API |
 | Build y CI | `Taskfile.yml` (`build`, `test`, `lint`); versión inyectada con `-ldflags -X .../internal/buildinfo.*`. CI con `actions/checkout@v6`, `setup-go@v6`, `golangci-lint-action@v9` (golangci-lint v2.13, config `version: "2"`) |
+| Rutas de `setup` (verificadas dic. 2026) | Claude: `.mcp.json` / `~/.claude.json` (`mcpServers`, `type: stdio`) + `CLAUDE.md` / `~/.claude/CLAUDE.md`. Codex: `.codex/config.toml` (solo en proyectos de confianza) / `~/.codex/config.toml` (`[mcp_servers.menwik]`) + `AGENTS.md` / `~/.codex/AGENTS.md`. Gemini: `.gemini/settings.json` / `~/.gemini/settings.json` (`mcpServers`, sin `type`) + `GEMINI.md` / `~/.gemini/GEMINI.md`. Copilot CLI: `.github/mcp.json` / `~/.copilot/mcp-config.json` o `$COPILOT_HOME` (`mcpServers`, `type: local`, `tools: ["*"]`) + `.github/copilot-instructions.md` / `~/.copilot/copilot-instructions.md`. VS Code: `.vscode/mcp.json` / `<UserConfigDir>/Code/User/mcp.json` (`servers`, `type: stdio`) + `.github/copilot-instructions.md` (sin instrucciones de usuario). Se registra `menwik mcp` sin ruta: `menwik` tiene que estar en el PATH |
 | Identidad MCP | `MENWIK_AGENT` tiene prioridad; si no está, `clientInfo.name` del handshake; si tampoco, `mcp` |
 | Idioma | El código, la CLI y la TUI en inglés; la documentación en el idioma que se quiera |
 
@@ -134,14 +135,14 @@ Contenido de `.menwik/`: `menwik.db`, `config.toml`, `.gitignore` y `cache/` (cl
 **Criterio de cierre:** un agente real (Claude Code) lee y escribe páginas y memoria mediante el MCP.
 
 ### H4: `menwik setup` para agentes
-- [ ] Interfaz `Agent{Detect, Install, Remove}` y un adaptador por agente. **Antes de implementar cada adaptador, verificar en su documentación el formato y la ruta de configuración:**
+- [x] Interfaz `Agent{Detect, Install, Remove}` y un adaptador por agente. **Antes de implementar cada adaptador, verificar en su documentación el formato y la ruta de configuración:**
   - Claude Code: `.mcp.json` (proyecto) o `~/.claude.json` (usuario), más una sección en `CLAUDE.md`.
   - Codex CLI: `config.toml` (`[mcp_servers.menwik]`), más `AGENTS.md`.
   - Gemini CLI: `.gemini/settings.json` (`mcpServers`), más `GEMINI.md`.
   - Copilot CLI: su `mcp-config.json`, más `.github/copilot-instructions.md`.
   - VS Code: `.vscode/mcp.json` (`servers`), más `.github/copilot-instructions.md`.
-- [ ] Editar los archivos de instrucciones de forma idempotente, entre marcadores `<!-- menwik:start --> … <!-- menwik:end -->`. Al tocar JSON y TOML, conservar las claves que ya existen.
-- [ ] `--dry-run` muestra el diff. Tests con golden files.
+- [x] Editar los archivos de instrucciones de forma idempotente, entre marcadores `<!-- menwik:start --> … <!-- menwik:end -->`. Al tocar JSON y TOML, conservar las claves que ya existen.
+- [x] `--dry-run` muestra el diff. Tests con golden files.
 
 **Criterio de cierre:** ejecutar `setup` dos veces seguidas no cambia nada la segunda vez, y `--remove` deja los archivos como estaban.
 
@@ -209,6 +210,11 @@ _(Lo que surja fuera de alcance se anota aquí para decidir más adelante.)_
 - Objetivos jerárquicos (`memory/a/b`): hoy el slug de un objetivo es un solo segmento.
 - El ranking de la búsqueda unificada mezcla bm25 de dos tablas FTS distintas, que no son del todo comparables. Si molesta, normalizar o intercalar resultados.
 - Una base creada antes de H2 con páginas reales bajo `memory/…` quedaría tapada por las virtuales; no se migra porque no hay bases así.
+- `setup --remove --agents vscode` quita el bloque de `.github/copilot-instructions.md` aunque Copilot CLI siga configurado (el archivo es compartido). Habría que contar qué agentes lo usan.
+- Copilot CLI también lee `CLAUDE.md`, `AGENTS.md` y `GEMINI.md`, así que puede ver la sección de menwik repetida.
+- JSONC (comentarios o comas finales) en `.vscode/mcp.json` y otros: hoy `setup` se niega a editarlo y pide hacerlo a mano.
+- `setup --dry-run` imprime líneas de contexto de los archivos de configuración, que pueden contener tokens (p. ej. cabeceras `Authorization` en `~/.claude.json`). Valorar ocultar valores sensibles en el diff.
+- Si un archivo de configuración era `{}` antes de `setup`, `--remove` lo borra en vez de dejar `{}`.
 
 ## Registro de sesiones
 | Fecha | Hito | Hecho | Pendiente / notas |
@@ -218,3 +224,4 @@ _(Lo que surja fuera de alcance se anota aquí para decidir más adelante.)_
 | 2026-12-20 | H1 | `internal/project` (Find/Init, `config.toml` con BurntSushi/toml, detección de la wiki de GitHub desde `.git/config` incl. worktrees), `internal/markdown.ExtractLinks`, `internal/store` (WAL + `_txlock=immediate`, migraciones por `user_version`, páginas con versión optimista y `ConflictError`, revisiones con poda, tags, links/backlinks, FTS5 con bm25 y snippet, `Reindex`, assets con dedupe sha256), comandos `init`, `search`, `reindex` y flag `--project`. Tests de concurrencia (2 stores, 16 escritores) | Reintento ante `SQLITE_BUSY` al migrar una base nueva (el paso a WAL no respeta `busy_timeout`). Añadido el preset `std-error-handling` a `.golangci.yml`; `golangci-lint` sigue sin probarse en local |
 | 2026-12-20 | H2 | Migración 2 (`goals`, `memories` con `superseded_by`, `memories_fts(content, tags)` con triggers), `store` de objetivos y notas (`CreateGoal`, `ListGoals`, `SetGoalStatus`, `AddMemory` con `Supersedes`, `SearchMemories` con filtros), búsqueda unificada con `Kind` (`Search` = `SearchPages` + `SearchMemories`), páginas virtuales `memory` y `memory/<goal>` de solo lectura (`ErrReadOnly`, incluidas en `ListPages`, enlazables con backlinks), `Reindex` también de notas. CLI: `goal create/list/show/status`, `mem add/search` (`--agent`, por defecto `$MENWIK_AGENT` o `cli`; `-` lee de stdin), `search` muestra el tipo. Criterio de cierre probado en test y a mano | Notas superseded fuera de la búsqueda salvo `--all`. Ideas aparcadas: editar/borrar notas, objetivos jerárquicos, ranking mixto |
 | 2026-12-20 | H3 | `go-sdk` v1.9.1. `internal/mcpserver`: 11 herramientas con `mcp.AddTool` y structs tipados (`json` snake_case + `jsonschema`), `ReadOnlyHint` en las de lectura, instrucciones del servidor con el flujo. Identidad del agente en `updated_by`/`agent`/`created_by`. Conflicto de versión → resultado `isError` con versión esperada/actual, autor y contenido actual completo; pistas en errores de slug existente, solo lectura y no encontrado. `asset_get` devuelve `ImageContent` (o `EmbeddedResource` si no es imagen). `menwik mcp` (stdio). Tests con `NewInMemoryTransports` y prueba de humo por stdio con el binario | Criterio de cierre (Claude Code real) pendiente de prueba manual |
+| 2026-12-20 | H4 | Commit de H3. `internal/agents`: interfaz `Agent` (+ `Noter`), adaptadores claude/codex/gemini/copilot/vscode con scope project/user y `Detect` por binario en PATH o directorio de config, overlay `Files` (los agentes que comparten archivo componen sus cambios; `Apply` borra directorios que quedan vacíos), bloque Markdown entre marcadores (respeta CRLF), edición JSON por empalme de bytes (conserva orden, indentación y formato; solo se reescribe si cambia la entrada), edición textual de la tabla TOML `[mcp_servers.menwik]` validada con BurntSushi/toml, diff unificado propio. `menwik setup [--agents] [--scope] [--remove] [--dry-run]`; sin `--agents` usa los detectados; en scope user no exige proyecto. Golden files (11 casos) que comprueban también idempotencia y que `--remove` restaura byte a byte; `.gitattributes` con `-text` para testdata. Probado a mano en un repo de prueba | Prueba con Claude Code real pendiente (cierra H3). Ideas aparcadas: bloque compartido de Copilot, instrucciones repetidas en Copilot CLI, JSONC, secretos en el diff, `{}` borrado |

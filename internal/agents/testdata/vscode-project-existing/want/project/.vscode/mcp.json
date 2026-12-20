@@ -1,0 +1,16 @@
+{
+	"servers": {
+		"other": {
+			"type": "stdio",
+			"command": "x"
+		},
+		"menwik": {
+			"type": "stdio",
+			"command": "menwik",
+			"args": [
+				"mcp"
+			]
+		}
+	},
+	"inputs": []
+}

@@ -1,0 +1,8 @@
+# Codex settings
+model = "gpt-5"
+
+[mcp_servers.other]
+command = "other"  # keep this comment
+
+[projects."C:\\x"]
+trust_level = "trusted"

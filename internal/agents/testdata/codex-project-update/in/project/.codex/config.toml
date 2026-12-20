@@ -1,0 +1,9 @@
+[mcp_servers.menwik]
+command = "/old/menwik"
+args = ["mcp"]
+
+[mcp_servers.menwik.env]
+A = "1"
+
+[other]
+x = 1

@@ -1,0 +1,3 @@
+# Global rules
+
+Be brief.

@@ -1,0 +1,14 @@
+{
+    "theme": "GitHub",
+    "context": {
+        "fileName": ["AGENTS.md", "GEMINI.md"]
+    },
+    "mcpServers": {
+        "menwik": {
+            "command": "menwik",
+            "args": [
+                "mcp"
+            ]
+        }
+    }
+}

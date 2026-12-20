@@ -1,0 +1,9 @@
+{
+	"servers": {
+		"other": {
+			"type": "stdio",
+			"command": "x"
+		}
+	},
+	"inputs": []
+}

@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "menwik": {
+      "type": "local",
+      "command": "menwik",
+      "args": [
+        "mcp"
+      ],
+      "tools": [
+        "*"
+      ]
+    }
+  }
+}

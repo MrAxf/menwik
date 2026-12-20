@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "other": {
+      "type": "stdio",
+      "command": "other-server",
+      "args": []
+    }
+  },
+  "z-extra": true
+}

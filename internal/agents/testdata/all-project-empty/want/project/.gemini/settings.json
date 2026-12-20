@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "menwik": {
+      "command": "menwik",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

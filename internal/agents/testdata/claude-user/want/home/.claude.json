@@ -1,0 +1,18 @@
+{
+  "numStartups": 12,
+  "projects": {
+    "C:/x": {
+      "allowedTools": []
+    }
+  },
+  "theme": "dark",
+  "mcpServers": {
+    "menwik": {
+      "type": "stdio",
+      "command": "menwik",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

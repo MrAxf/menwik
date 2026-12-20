@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "other": {
+      "type": "stdio",
+      "command": "other-server",
+      "args": []
+    },
+    "menwik": {
+      "type": "stdio",
+      "command": "menwik",
+      "args": [
+        "mcp"
+      ]
+    }
+  },
+  "z-extra": true
+}
