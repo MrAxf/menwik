@@ -4,8 +4,8 @@
 
 ## Estado actual
 
-- **Hito en curso:** H1, Núcleo de almacenamiento y `init`
-- **Siguiente tarea:** `project`: localizar `.menwik` subiendo desde cwd, flag `--project`, leer y escribir `config.toml`.
+- **Hito en curso:** H2, Memoria integrada
+- **Siguiente tarea:** tablas de objetivos y notas (migración 2), FTS de notas y `superseded_by`.
 - **Bloqueos:** ninguno
 
 ## Objetivo
@@ -22,7 +22,7 @@ Se accede a ella desde una **TUI** (ecosistema Charm) pensada para personas y de
 | Tema | Decisión |
 |---|---|
 | Fuente de verdad | **SQLite** (`.menwik/menwik.db`). Los `.md` solo existen al exportar o sincronizar |
-| Driver SQLite | `modernc.org/sqlite` v1.64.0, driver `"sqlite"` (Go puro, sin CGO; DSN con `_busy_timeout`, `_journal_mode=WAL`, `_foreign_keys=on`; comprobar en H1 que trae FTS5) |
+| Driver SQLite | `modernc.org/sqlite` v1.64.0, driver `"sqlite"` (Go puro, sin CGO; DSN con `_busy_timeout`, `_journal_mode=WAL`, `_foreign_keys=on`; FTS5 incluido, comprobado en H1; `_txlock=immediate` para que los escritores esperen en `busy_timeout`) |
 | Concurrencia | WAL + `busy_timeout` + **control optimista por versión** (`expected_version` al escribir). No hay locks |
 | Memoria | Notas (`fact`, `decision`, `progress`, `question`) con agente, etiquetas y un objetivo opcional; cada objetivo tiene un estado. No hay reparto de tareas ni claims |
 | Conflictos con GitHub | Merge de git; si hay conflicto, la página guarda los marcadores, queda con `conflict=1` y se resuelve editándola |
@@ -105,13 +105,13 @@ Contenido de `.menwik/`: `menwik.db`, `config.toml`, `.gitignore` y `cache/` (cl
 **Criterio de cierre:** `menwik version` funciona en Windows y Linux.
 
 ### H1: Núcleo de almacenamiento y `init`
-- [ ] `project`: localizar `.menwik` subiendo desde cwd, más el flag `--project`; leer y escribir `config.toml`.
-- [ ] `store`: abrir la base con WAL, `busy_timeout`, `foreign_keys` y migraciones versionadas (`user_version`).
-- [ ] CRUD de páginas con versión optimista, revisiones con poda, etiquetas y extracción de enlaces al guardar.
-- [ ] FTS5 de páginas con triggers, búsqueda con bm25 y `snippet()`, y `reindex`.
-- [ ] Assets: alta por bytes o ruta, deduplicación por sha256 y lectura.
-- [ ] `menwik init` (con detección de la wiki de GitHub desde `.git/config`), `menwik search` y `menwik reindex`.
-- [ ] Tests de tabla para store, sobre todo de concurrencia: dos escritores con la misma `expected_version` → uno falla.
+- [x] `project`: localizar `.menwik` subiendo desde cwd, más el flag `--project`; leer y escribir `config.toml`.
+- [x] `store`: abrir la base con WAL, `busy_timeout`, `foreign_keys` y migraciones versionadas (`user_version`).
+- [x] CRUD de páginas con versión optimista, revisiones con poda, etiquetas y extracción de enlaces al guardar.
+- [x] FTS5 de páginas con triggers, búsqueda con bm25 y `snippet()`, y `reindex`.
+- [x] Assets: alta por bytes o ruta, deduplicación por sha256 y lectura.
+- [x] `menwik init` (con detección de la wiki de GitHub desde `.git/config`), `menwik search` y `menwik reindex`.
+- [x] Tests de tabla para store, sobre todo de concurrencia: dos escritores con la misma `expected_version` → uno falla.
 
 **Criterio de cierre:** `menwik init` crea `.menwik/` y `menwik search` encuentra páginas creadas desde los tests.
 
@@ -201,8 +201,12 @@ Contenido de `.menwik/`: `menwik.db`, `config.toml`, `.gitignore` y `cache/` (cl
 ## Ideas aparcadas
 _(Lo que surja fuera de alcance se anota aquí para decidir más adelante.)_
 
+- Borrar una página borra también sus revisiones (`ON DELETE CASCADE`). Si se quiere poder recuperar páginas borradas, habría que conservarlas aparte.
+- Slugs solo ASCII (`[a-z0-9._-]` por segmento). Valorar transliterar acentos (`decisión` → `decision`) al normalizar.
+
 ## Registro de sesiones
 | Fecha | Hito | Hecho | Pendiente / notas |
 |---|---|---|---|
 | 2026-12-20 | — | Planificación inicial y creación de esta hoja de ruta | Empezar por H0 |
 | 2026-12-20 | H0 | Repo git, módulo, `cobra` con raíz y `version` (+ `--version`), `internal/buildinfo`, test, Taskfile, `.golangci.yml`, CI linux/windows. `menwik version` probado en Windows y Linux (WSL) | Sin commit ni remoto aún, el CI no se ha ejecutado. `task` y `golangci-lint` no están instalados en local |
+| 2026-12-20 | H1 | `internal/project` (Find/Init, `config.toml` con BurntSushi/toml, detección de la wiki de GitHub desde `.git/config` incl. worktrees), `internal/markdown.ExtractLinks`, `internal/store` (WAL + `_txlock=immediate`, migraciones por `user_version`, páginas con versión optimista y `ConflictError`, revisiones con poda, tags, links/backlinks, FTS5 con bm25 y snippet, `Reindex`, assets con dedupe sha256), comandos `init`, `search`, `reindex` y flag `--project`. Tests de concurrencia (2 stores, 16 escritores) | Reintento ante `SQLITE_BUSY` al migrar una base nueva (el paso a WAL no respeta `busy_timeout`). Añadido el preset `std-error-handling` a `.golangci.yml`; `golangci-lint` sigue sin probarse en local |

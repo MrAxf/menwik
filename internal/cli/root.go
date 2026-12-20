@@ -21,6 +21,7 @@ func NewRootCmd() *cobra.Command {
 		},
 	}
 	root.SetVersionTemplate(buildinfo.Get().String() + "\n")
-	root.AddCommand(newVersionCmd())
+	root.PersistentFlags().String("project", "", "project directory (default: search for .menwik from the working directory up)")
+	root.AddCommand(newVersionCmd(), newInitCmd(), newSearchCmd(), newReindexCmd())
 	return root
 }
