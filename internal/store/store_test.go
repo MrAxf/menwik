@@ -191,8 +191,8 @@ func TestListAndBacklinks(t *testing.T) {
 		t.Errorf("list arch/ = %q", slugs)
 	}
 	all, _ := s.ListPages(ctx, "")
-	if len(all) != 4 {
-		t.Errorf("list all = %d pages", len(all))
+	if len(all) != 5 || all[4].Slug != "memory" || !all[4].ReadOnly { // 4 pages + the memory index
+		t.Errorf("list all = %+v", all)
 	}
 
 	backlinks := func(slug string) []string {
@@ -286,23 +286,29 @@ func TestReindex(t *testing.T) {
 	ctx := context.Background()
 	mustCreate(t, s, PageInput{Slug: "a", Content: "alpha [[b]]"})
 	mustCreate(t, s, PageInput{Slug: "b", Content: "beta"})
-
-	// Break the index and the links behind the store's back.
-	if _, err := s.db.Exec(`INSERT INTO pages_fts(pages_fts) VALUES ('delete-all')`); err != nil {
+	if _, err := s.AddMemory(ctx, MemoryInput{Type: MemoryFact, Content: "alpha is a page"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`DELETE FROM links`); err != nil {
-		t.Fatal(err)
+
+	// Break the indexes and the links behind the store's back.
+	for _, q := range []string{
+		`INSERT INTO pages_fts(pages_fts) VALUES ('delete-all')`,
+		`INSERT INTO memories_fts(memories_fts) VALUES ('delete-all')`,
+		`DELETE FROM links`,
+	} {
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if res, _ := s.Search(ctx, "alpha", 10); len(res) != 0 {
 		t.Fatalf("index not broken: %+v", res)
 	}
 
-	n, err := s.Reindex(ctx)
-	if err != nil || n != 2 {
-		t.Fatalf("reindex = %d, %v", n, err)
+	stats, err := s.Reindex(ctx)
+	if err != nil || stats != (ReindexStats{Pages: 2, Memories: 1}) {
+		t.Fatalf("reindex = %+v, %v", stats, err)
 	}
-	if res, _ := s.Search(ctx, "alpha", 10); len(res) != 1 {
+	if res, _ := s.Search(ctx, "alpha", 10); len(res) != 2 {
 		t.Errorf("search after reindex: %+v", res)
 	}
 	if refs, _ := s.Backlinks(ctx, "b"); len(refs) != 1 {

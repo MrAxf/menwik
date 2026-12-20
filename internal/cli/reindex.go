@@ -17,11 +17,11 @@ func newReindexCmd() *cobra.Command {
 				return err
 			}
 			defer s.Close()
-			n, err := s.Reindex(cmd.Context())
+			stats, err := s.Reindex(cmd.Context())
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Reindexed %d pages\n", n)
+			fmt.Fprintf(cmd.OutOrStdout(), "Reindexed %d pages and %d notes\n", stats.Pages, stats.Memories)
 			return nil
 		},
 	}

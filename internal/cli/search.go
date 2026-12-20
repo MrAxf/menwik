@@ -5,15 +5,18 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/MrAxf/menwik/internal/store"
 )
 
 func newSearchCmd() *cobra.Command {
 	var limit int
 	cmd := &cobra.Command{
 		Use:   "search <query>...",
-		Short: "Full-text search over the wiki",
-		Long: "Search page titles and contents. Every word must match; end a word with * to\n" +
-			"match it as a prefix. Results are sorted by relevance.",
+		Short: "Full-text search over the wiki and the shared memory",
+		Long: "Search page titles and contents and the current memory notes. Every word must\n" +
+			"match; end a word with * to match it as a prefix. Results are sorted by relevance;\n" +
+			"a note is shown with the memory page of its goal.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_, s, err := openProject(cmd)
@@ -31,7 +34,11 @@ func newSearchCmd() *cobra.Command {
 				return nil
 			}
 			for _, r := range results {
-				fmt.Fprintf(out, "%s  %s\n", r.Slug, r.Title)
+				fmt.Fprintf(out, "%-6s  %s  %s", r.Kind, r.Slug, r.Title)
+				if r.Kind == store.KindMemory {
+					fmt.Fprintf(out, "  #%d %s", r.MemoryID, r.MemoryType)
+				}
+				fmt.Fprintln(out)
 				if snippet := strings.Join(strings.Fields(r.Snippet), " "); snippet != "" {
 					fmt.Fprintf(out, "    %s\n", snippet)
 				}

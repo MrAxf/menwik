@@ -102,3 +102,85 @@ func TestSearchWithoutProject(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// TestMemoryFlow is H2's closing criterion: a note added with "mem add"
+// shows up in "search" and in the memory/<goal> page.
+func TestMemoryFlow(t *testing.T) {
+	dir := t.TempDir()
+	if out, err := run(t, "init", "--project", dir); err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	t.Setenv("MENWIK_AGENT", "tester")
+
+	steps := []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"goal", "create", "auth", "--title", "Authentication"}, []string{"Created goal auth (page memory/auth)"}},
+		{[]string{"mem", "add", "--goal", "auth", "--type", "decision", "--tag", "security", "Use", "JWT", "tokens"},
+			[]string{"Added decision #1 to memory/auth"}},
+		{[]string{"mem", "add", "--agent", "codex", "Loose", "tokens", "fact"}, []string{"Added fact #2 to memory"}},
+		{[]string{"search", "jwt"}, []string{"memory  memory/auth  Authentication  #1 decision", "[JWT]"}},
+		{[]string{"goal", "show", "auth"}, []string{"# Authentication", "## Decisions", "- Use JWT tokens", "tester", "`security`"}},
+		{[]string{"mem", "search", "--goal", "auth"}, []string{"#1  decision  auth  tester", "[security]", "Use JWT tokens"}},
+		{[]string{"mem", "search", "tokens"}, []string{"#1", "#2  fact      -  codex"}},
+		{[]string{"mem", "add", "--goal", "auth", "--type", "decision", "--supersedes", "1", "Use", "opaque", "tokens"},
+			[]string{"Added decision #3"}},
+		{[]string{"search", "jwt"}, []string{"no results"}},
+		{[]string{"mem", "search", "--all", "jwt"}, []string{"(superseded by #3)"}},
+		{[]string{"goal", "list"}, []string{"open       auth  Authentication"}},
+		{[]string{"goal", "status", "auth", "done"}, []string{"Goal auth is done"}},
+		{[]string{"goal", "list"}, []string{"no goals"}},
+		{[]string{"goal", "list", "--status", "all"}, []string{"done       auth"}},
+		{[]string{"reindex"}, []string{"Reindexed 0 pages and 3 notes"}},
+	}
+	for _, st := range steps {
+		out, err := run(t, append(st.args, "--project", dir)...)
+		if err != nil {
+			t.Fatalf("%q: %v\n%s", st.args, err, out)
+		}
+		for _, w := range st.want {
+			if !strings.Contains(out, w) {
+				t.Errorf("%q: output lacks %q:\n%s", st.args, w, out)
+			}
+		}
+	}
+
+	for _, args := range [][]string{
+		{"mem", "add", "--type", "todo", "x"},
+		{"mem", "add", "--goal", "missing", "x"},
+		{"goal", "status", "auth", "closed"},
+		{"goal", "show", "missing"},
+	} {
+		if out, err := run(t, append(args, "--project", dir)...); err == nil {
+			t.Errorf("%q succeeded:\n%s", args, out)
+		}
+	}
+}
+
+func TestMemAddFromStdin(t *testing.T) {
+	t.Setenv("MENWIK_AGENT", "")
+	dir := t.TempDir()
+	if out, err := run(t, "init", "--project", dir); err != nil {
+		t.Fatalf("init: %v\n%s", err, out)
+	}
+	var buf bytes.Buffer
+	root := NewRootCmd()
+	root.SetOut(&buf)
+	root.SetErr(&buf)
+	root.SetIn(strings.NewReader("line one\nline two\n"))
+	root.SetArgs([]string{"mem", "add", "--project", dir, "-"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("mem add -: %v\n%s", err, buf.String())
+	}
+	p, _ := project.Find(dir)
+	s, err := store.Open(p.DBPath(), store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	m, err := s.GetMemory(context.Background(), 1)
+	if err != nil || m.Content != "line one\nline two" || m.Agent != "cli" {
+		t.Errorf("note = %+v, %v", m, err)
+	}
+}

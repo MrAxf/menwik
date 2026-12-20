@@ -76,6 +76,48 @@ CREATE TRIGGER pages_fts_au AFTER UPDATE OF title, content ON pages BEGIN
 	INSERT INTO pages_fts(rowid, title, content) VALUES (new.id, new.title, new.content);
 END;
 `,
+	// 2: goals, memory notes and the notes full-text index.
+	`
+CREATE TABLE goals (
+	id          INTEGER PRIMARY KEY,
+	slug        TEXT    NOT NULL UNIQUE,
+	title       TEXT    NOT NULL,
+	description TEXT    NOT NULL DEFAULT '',
+	status      TEXT    NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done', 'abandoned')),
+	created_by  TEXT    NOT NULL DEFAULT '',
+	created_at  TEXT    NOT NULL,
+	updated_at  TEXT    NOT NULL
+);
+
+CREATE TABLE memories (
+	id            INTEGER PRIMARY KEY,
+	goal_id       INTEGER REFERENCES goals(id) ON DELETE SET NULL,
+	type          TEXT    NOT NULL CHECK (type IN ('fact', 'decision', 'progress', 'question')),
+	content       TEXT    NOT NULL,
+	tags          TEXT    NOT NULL DEFAULT '',
+	agent         TEXT    NOT NULL DEFAULT '',
+	created_at    TEXT    NOT NULL,
+	superseded_by INTEGER REFERENCES memories(id) ON DELETE SET NULL
+);
+CREATE INDEX memories_goal ON memories(goal_id);
+
+CREATE VIRTUAL TABLE memories_fts USING fts5(
+	content, tags,
+	content='memories', content_rowid='id',
+	tokenize='unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER memories_fts_ai AFTER INSERT ON memories BEGIN
+	INSERT INTO memories_fts(rowid, content, tags) VALUES (new.id, new.content, new.tags);
+END;
+CREATE TRIGGER memories_fts_ad AFTER DELETE ON memories BEGIN
+	INSERT INTO memories_fts(memories_fts, rowid, content, tags) VALUES ('delete', old.id, old.content, old.tags);
+END;
+CREATE TRIGGER memories_fts_au AFTER UPDATE OF content, tags ON memories BEGIN
+	INSERT INTO memories_fts(memories_fts, rowid, content, tags) VALUES ('delete', old.id, old.content, old.tags);
+	INSERT INTO memories_fts(rowid, content, tags) VALUES (new.id, new.content, new.tags);
+END;
+`,
 }
 
 // SchemaVersion is the user_version of a fully migrated database.

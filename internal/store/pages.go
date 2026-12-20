@@ -26,6 +26,7 @@ type Page struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	UpdatedBy string
+	ReadOnly  bool // virtual pages under memory/, rendered from the goals and notes
 }
 
 // PageSummary is a page without its content.
@@ -35,6 +36,7 @@ type PageSummary struct {
 	Version   int64
 	Conflict  bool
 	UpdatedAt time.Time
+	ReadOnly  bool
 }
 
 // PageRef names a page.
@@ -101,6 +103,9 @@ func (s *Store) CreatePage(ctx context.Context, in PageInput) (*Page, error) {
 	if err != nil {
 		return nil, err
 	}
+	if IsMemorySlug(slug) {
+		return nil, readOnlyError(slug)
+	}
 	title := pageTitle(slug, in.Title)
 	ts := now()
 	var page *Page
@@ -135,6 +140,9 @@ func (s *Store) UpdatePage(ctx context.Context, in PageInput, expectedVersion in
 	slug, err := NormalizeSlug(in.Slug)
 	if err != nil {
 		return nil, err
+	}
+	if IsMemorySlug(slug) {
+		return nil, readOnlyError(slug)
 	}
 	title := pageTitle(slug, in.Title)
 	var page *Page
@@ -214,11 +222,15 @@ type queryer interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// GetPage returns the page with the given slug, or ErrNotFound.
+// GetPage returns the page with the given slug, or ErrNotFound. Slugs under
+// memory/ return read-only pages rendered from the goals and notes.
 func (s *Store) GetPage(ctx context.Context, slug string) (*Page, error) {
 	n, err := NormalizeSlug(slug)
 	if err != nil {
 		return nil, err
+	}
+	if IsMemorySlug(n) {
+		return s.memoryPage(ctx, n)
 	}
 	return getPage(ctx, s.db, n)
 }
@@ -256,7 +268,8 @@ func getPage(ctx context.Context, q queryer, slug string) (*Page, error) {
 	return &p, rows.Err()
 }
 
-// ListPages returns the pages whose slug starts with prefix, sorted by slug.
+// ListPages returns the pages whose slug starts with prefix, sorted by slug,
+// including the virtual memory pages.
 func (s *Store) ListPages(ctx context.Context, prefix string) ([]PageSummary, error) {
 	prefix = strings.ToLower(strings.TrimSpace(prefix))
 	rows, err := s.db.QueryContext(ctx,
@@ -280,7 +293,16 @@ func (s *Store) ListPages(ctx context.Context, prefix string) ([]PageSummary, er
 		p.UpdatedAt = parseTime(updated)
 		out = append(out, p)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	virtual, err := s.memorySummaries(ctx, prefix)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, virtual...)
+	slices.SortFunc(out, func(a, b PageSummary) int { return strings.Compare(a.Slug, b.Slug) })
+	return out, nil
 }
 
 // DeletePage deletes a page with its revisions, tags and outgoing links.
@@ -288,6 +310,9 @@ func (s *Store) DeletePage(ctx context.Context, slug string) error {
 	n, err := NormalizeSlug(slug)
 	if err != nil {
 		return err
+	}
+	if IsMemorySlug(n) {
+		return readOnlyError(n)
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM pages WHERE slug = ?`, n)
 	if err != nil {

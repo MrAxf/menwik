@@ -4,8 +4,8 @@
 
 ## Estado actual
 
-- **Hito en curso:** H2, Memoria integrada
-- **Siguiente tarea:** tablas de objetivos y notas (migración 2), FTS de notas y `superseded_by`.
+- **Hito en curso:** H3, Servidor MCP
+- **Siguiente tarea:** `menwik mcp` con stdio y la lista de herramientas, con esquemas tipados (consultar antes el go-sdk de MCP con Context7).
 - **Bloqueos:** ninguno
 
 ## Objetivo
@@ -86,8 +86,9 @@ Contenido de `.menwik/`: `menwik.db`, `config.toml`, `.gitignore` y `cache/` (cl
 - `page_tags(page_id, tag)` y `links(from_page_id, to_slug)`
 - `assets(id, name UNIQUE, mime, sha256, data BLOB, created_at)`
 - `goals(id, slug UNIQUE, title, description, status[open|done|abandoned], created_by, timestamps)`
-- `memories(id, goal_id NULL, type, content, tags, agent, created_at, superseded_by NULL)`
-- `pages_fts(title, content)` y `memories_fts(content)`: FTS5 con *external content* y triggers.
+- `memories(id, goal_id NULL, type, content, tags, agent, created_at, superseded_by NULL)`; `tags` separadas por espacios.
+- `pages_fts(title, content)` y `memories_fts(content, tags)`: FTS5 con *external content* y triggers.
+- Páginas virtuales de solo lectura: `memory` (índice de objetivos y notas sin objetivo) y `memory/<goal>`; el prefijo `memory` está reservado.
 - `sync_state(target, key, base_hash, base_content)`: base del merge a tres bandas para la sincronización de carpeta y de GitHub.
 
 ### Herramientas MCP
@@ -116,10 +117,10 @@ Contenido de `.menwik/`: `menwik.db`, `config.toml`, `.gitignore` y `cache/` (cl
 **Criterio de cierre:** `menwik init` crea `.menwik/` y `menwik search` encuentra páginas creadas desde los tests.
 
 ### H2: Memoria integrada
-- [ ] Tablas de objetivos y notas, FTS de notas, `superseded_by` para marcar notas obsoletas.
-- [ ] Búsqueda unificada (páginas y notas, con el tipo de resultado indicado).
-- [ ] Páginas virtuales `memory/<goal>`, renderizadas desde la base al leerlas y de solo lectura, con enlaces `[[memory/<goal>]]` utilizables desde la wiki.
-- [ ] Subcomandos de la CLI `menwik goal ...` y `menwik mem add/search` (útiles para scripts y pruebas).
+- [x] Tablas de objetivos y notas, FTS de notas, `superseded_by` para marcar notas obsoletas.
+- [x] Búsqueda unificada (páginas y notas, con el tipo de resultado indicado).
+- [x] Páginas virtuales `memory/<goal>`, renderizadas desde la base al leerlas y de solo lectura, con enlaces `[[memory/<goal>]]` utilizables desde la wiki.
+- [x] Subcomandos de la CLI `menwik goal ...` y `menwik mem add/search` (útiles para scripts y pruebas).
 
 **Criterio de cierre:** una nota añadida con `menwik mem add` aparece en `menwik search` y en la página `memory/<goal>`.
 
@@ -203,6 +204,10 @@ _(Lo que surja fuera de alcance se anota aquí para decidir más adelante.)_
 
 - Borrar una página borra también sus revisiones (`ON DELETE CASCADE`). Si se quiere poder recuperar páginas borradas, habría que conservarlas aparte.
 - Slugs solo ASCII (`[a-z0-9._-]` por segmento). Valorar transliterar acentos (`decisión` → `decision`) al normalizar.
+- Editar o borrar notas de memoria (hoy solo se añaden y se marcan como superseded), y borrar o renombrar objetivos.
+- Objetivos jerárquicos (`memory/a/b`): hoy el slug de un objetivo es un solo segmento.
+- El ranking de la búsqueda unificada mezcla bm25 de dos tablas FTS distintas, que no son del todo comparables. Si molesta, normalizar o intercalar resultados.
+- Una base creada antes de H2 con páginas reales bajo `memory/…` quedaría tapada por las virtuales; no se migra porque no hay bases así.
 
 ## Registro de sesiones
 | Fecha | Hito | Hecho | Pendiente / notas |
@@ -210,3 +215,4 @@ _(Lo que surja fuera de alcance se anota aquí para decidir más adelante.)_
 | 2026-12-20 | — | Planificación inicial y creación de esta hoja de ruta | Empezar por H0 |
 | 2026-12-20 | H0 | Repo git, módulo, `cobra` con raíz y `version` (+ `--version`), `internal/buildinfo`, test, Taskfile, `.golangci.yml`, CI linux/windows. `menwik version` probado en Windows y Linux (WSL) | Sin commit ni remoto aún, el CI no se ha ejecutado. `task` y `golangci-lint` no están instalados en local |
 | 2026-12-20 | H1 | `internal/project` (Find/Init, `config.toml` con BurntSushi/toml, detección de la wiki de GitHub desde `.git/config` incl. worktrees), `internal/markdown.ExtractLinks`, `internal/store` (WAL + `_txlock=immediate`, migraciones por `user_version`, páginas con versión optimista y `ConflictError`, revisiones con poda, tags, links/backlinks, FTS5 con bm25 y snippet, `Reindex`, assets con dedupe sha256), comandos `init`, `search`, `reindex` y flag `--project`. Tests de concurrencia (2 stores, 16 escritores) | Reintento ante `SQLITE_BUSY` al migrar una base nueva (el paso a WAL no respeta `busy_timeout`). Añadido el preset `std-error-handling` a `.golangci.yml`; `golangci-lint` sigue sin probarse en local |
+| 2026-12-20 | H2 | Migración 2 (`goals`, `memories` con `superseded_by`, `memories_fts(content, tags)` con triggers), `store` de objetivos y notas (`CreateGoal`, `ListGoals`, `SetGoalStatus`, `AddMemory` con `Supersedes`, `SearchMemories` con filtros), búsqueda unificada con `Kind` (`Search` = `SearchPages` + `SearchMemories`), páginas virtuales `memory` y `memory/<goal>` de solo lectura (`ErrReadOnly`, incluidas en `ListPages`, enlazables con backlinks), `Reindex` también de notas. CLI: `goal create/list/show/status`, `mem add/search` (`--agent`, por defecto `$MENWIK_AGENT` o `cli`; `-` lee de stdin), `search` muestra el tipo. Criterio de cierre probado en test y a mano | Notas superseded fuera de la búsqueda salvo `--all`. Ideas aparcadas: editar/borrar notas, objetivos jerárquicos, ranking mixto |
