@@ -25,4 +25,4 @@ jobs:
       - run: go run ./cmd/menwik version
       - uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.13
+          version: v2.16
