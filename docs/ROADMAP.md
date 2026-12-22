@@ -4,8 +4,8 @@
 
 ## Estado actual
 
-- **Hito en curso:** H7 terminado (import, export y sincronización con una carpeta), sin commit. Siguen pendientes tres comprobaciones manuales: el agente real que cierra H3 y H4, el recorrido de H5 con el teclado y H6 en Windows Terminal (sixel) y WezTerm (iTerm2), mirando también que al cerrar no quedan restos.
-- **Siguiente tarea:** H8 (sincronización con la wiki de GitHub), reutilizando `internal/sync` y `textdiff.Merge3`. Antes de usar el binario nuevo con el `.menwik` del proyecto, recompilar `bin/menwik.exe` y reiniciar el MCP: la migración 3 hace que un binario anterior ya no pueda abrir la base.
+- **Hito en curso:** H8 terminado (sincronización con la wiki de GitHub), sin commit y sin probar contra una wiki real, porque el repo no tiene remoto. Siguen pendientes tres comprobaciones manuales: el agente real que cierra H3 y H4, el recorrido de H5 con el teclado y H6 en Windows Terminal (sixel) y WezTerm (iTerm2), mirando también que al cerrar no quedan restos.
+- **Siguiente tarea:** probar `menwik sync github` con una wiki real (ver que se muestran los enlaces, las imágenes de `assets/` y `_Sidebar.md`, y los avisos sin credenciales y con la wiki sin inicializar) y H9. Antes de usar el binario nuevo con el `.menwik` del proyecto, recompilar `bin/menwik.exe` y reiniciar el MCP: la migración 3 hace que un binario anterior ya no pueda abrir la base.
 - **Bloqueos:** ninguno
 
 ## Objetivo
@@ -25,7 +25,9 @@ Se accede a ella desde una **TUI** (ecosistema Charm) pensada para personas y de
 | Driver SQLite | `modernc.org/sqlite` v1.64.0, driver `"sqlite"` (Go puro, sin CGO; DSN con `_busy_timeout`, `_journal_mode=WAL`, `_foreign_keys=on`; FTS5 incluido, comprobado en H1; `_txlock=immediate` para que los escritores esperen en `busy_timeout`) |
 | Concurrencia | WAL + `busy_timeout` + **control optimista por versión** (`expected_version` al escribir). No hay locks |
 | Memoria | Notas (`fact`, `decision`, `progress`, `question`) con agente, etiquetas y un objetivo opcional; cada objetivo tiene un estado. No hay reparto de tareas ni claims |
-| Conflictos con GitHub | Merge de git; si hay conflicto, la página guarda los marcadores, queda con `conflict=1` y se resuelve editándola |
+| Conflictos con GitHub | El merge es el de `sync <dir>` (`textdiff.Merge3` con `sync_state`), no el de git, que solo transporta. La página en conflicto guarda los marcadores (`menwik` / `github`), queda con `conflict=1` y se resuelve editándola; mientras tanto no se publica, pero el resto sí |
+| Formato de la wiki de GitHub | `a/b` ↔ `a-b.md` (numerado si está ocupado), `home` ↔ `Home.md`. La primera línea es un comentario HTML invisible, `<!-- menwik {json} -->`, con slug, título, etiquetas y los enlaces cuyo slug no se deduce. Los `[[links]]` se publican como enlaces Markdown con la URL completa, porque el orden de `[[a\|b]]` en GitHub es ambiguo; al leer se aceptan todas las formas. Un `_Sidebar.md` ajeno no se toca |
+| Clon de la wiki | Caché desechable que se iguala al remoto en cada sync, siempre con `--git-dir` explícito para no tocar el repo del proyecto. Las bases de lo publicado se guardan después del push. Si se reescribió el historial remoto, se sincroniza como la primera vez y no se borra nada |
 | Agentes que se configuran | Claude Code, Codex CLI, Gemini CLI, Copilot CLI y VS Code |
 | Módulo | `github.com/MrAxf/menwik` (Go 1.27) |
 | CLI | `cobra` (`github.com/spf13/cobra` v1.10.2) |
@@ -181,12 +183,12 @@ Contenido de `.menwik/`: `menwik.db`, `config.toml`, `.gitignore` y `cache/` (cl
 **Criterio de cierre:** exportar y volver a importar (`export` → `import`) deja el mismo contenido.
 
 ### H8: Sincronización con la wiki de GitHub
-- [ ] Resolver la URL (`config.toml` o `origin` → `https://github.com/o/r.wiki.git`) y mantener un clon en `.menwik/cache/github-wiki`.
-- [ ] Correspondencia de nombres: slug `a/b` ↔ `a-b.md` (la wiki de GitHub es plana), guardando el slug original en un comentario o front matter; `Home.md` ↔ `home`; `_Sidebar.md` generado.
-- [ ] Flujo `menwik sync github`: exportar los cambios de la base al clon, commit, `git pull` (merge), importar el resultado (los conflictos se marcan) y `push` si no hay conflictos.
-- [ ] La memoria se publica en un solo sentido como `Memory-<goal>.md`.
-- [ ] Mensajes claros si la wiki no está inicializada en GitHub (hay que crear la primera página desde la web) o si no hay credenciales.
-- [ ] Tests contra un repositorio bare local que simula el remoto.
+- [x] Resolver la URL (`config.toml` o `origin` → `https://github.com/o/r.wiki.git`) y mantener un clon en `.menwik/cache/github-wiki`.
+- [x] Correspondencia de nombres: slug `a/b` ↔ `a-b.md` (la wiki de GitHub es plana), guardando el slug original en un comentario o front matter; `Home.md` ↔ `home`; `_Sidebar.md` generado.
+- [x] Flujo `menwik sync github`: igualar el clon al remoto, sincronizar en los dos sentidos (los conflictos se marcan), commit y `push` de lo que no está en conflicto; si alguien publicó entre medias, se repite.
+- [x] La memoria se publica en un solo sentido como `Memory-<goal>.md`.
+- [x] Mensajes claros si la wiki no está inicializada en GitHub (hay que crear la primera página desde la web) o si no hay credenciales.
+- [x] Tests contra un repositorio bare local que simula el remoto.
 
 **Criterio de cierre:** un cambio hecho en la web de GitHub y otro hecho en local acaban sincronizados en los dos lados.
 
@@ -228,6 +230,8 @@ _(Lo que surja fuera de alcance se anota aquí para decidir más adelante.)_
 - `--dry-run` en `import` y `sync` para ver los cambios antes de aplicarlos.
 - Al importar, convertir los enlaces relativos `[texto](otra.md)` en `[[slug]]`; hoy se dejan como están.
 - `sync` no borra de la carpeta las imágenes que ya no usa ninguna página.
+- La wiki de GitHub: solo se leen los `.md` (no `.markdown`, `.textile`…), y los enlaces a una página cuyo archivo se renombra en la web no se reescriben en las demás hasta que se editan.
+- `sync github` con `origin` por SSH usa la URL HTTPS; quien no tenga credenciales HTTPS debe poner `wiki_url` a mano. Valorar deducir la URL SSH.
 
 ## Registro de sesiones
 | Fecha | Hito | Hecho | Pendiente / notas |
@@ -242,3 +246,4 @@ _(Lo que surja fuera de alcance se anota aquí para decidir más adelante.)_
 | 2026-12-20 | H5 | Charm v2 (`bubbletea` v2.4.1, `bubbles` v2.2.2, `lipgloss` v2.1.1, `glamour` v2.1.0). Store: `RenamePage` (reescribe los `[[links]]` entrantes como nueva versión con revisión; el título por defecto sigue al slug), `SetConflict`, guardar limpia `conflict`, `Watcher` con `PRAGMA data_version` sobre una conexión fija. `markdown.ReplaceLinks`/`RewriteLinks` (respetan código). `internal/tui`: árbol jerárquico con carpetas sintéticas y sección Memory, visor Glamour (dark/light según `BackgroundColorMsg`) con cabecera y backlinks, búsqueda incremental con debounce de 150 ms, editor `textarea` (`i`) y `$EDITOR` (`e`, `ctrl+e` desde el editor) con diálogo de conflicto (sobrescribir / descartar y recargar / seguir), crear/renombrar/borrar con confirmación, selector de enlaces y backlinks con historial (`backspace`), pantalla de memoria (objetivos, estado, alta de notas y objetivos), recarga cada 2 s, filtro e indicador de conflictos, ayuda con `bubbles/help`. `menwik` sin argumentos abre la TUI (autor `$MENWIK_AGENT` o `tui`). Tests del modelo sin terminal. Arrancada en un terminal real: render, navegación, recarga ante `menwik mem add` y salida | Recorrido manual completo con teclado pendiente (las letras no se pueden enviar con `axf`). Ideas aparcadas: `ctrl+c` en editor, tabuladores, estilo de encabezados, enlaces en el texto |
 | 2026-12-21 | H6 | Bubble Tea v2.4.1 ya trae imágenes (`View.Images`, detección, kitty/iTerm2/sixel/half-blocks): se usa en lugar de un `termimg` propio. `markdown`: `ExtractImages`, `ReplaceImages`, `AssetName` (`assets/<nombre>`, también `./` y `/`, URL-decoded), `AssetRef` (escapa espacios y paréntesis) y el helper común `replaceOutsideCode` para enlaces e imágenes. TUI: marcadores `▣ img: nombre` en el visor; `o` abre el modal (o un selector si hay varias) que ocupa el cuerpo, con nombre, píxeles, MIME, tamaño y protocolo, `←/→` para pasar de imagen y errores dentro del modal (no es asset, no existe, no se decodifica); `a` en el visor añade una imagen al final de la página (reintenta sobre la versión nueva si otro escribió entre medias) y `ctrl+o` en el editor la inserta en el cursor; nombres ocupados por otra imagen → `nombre-2.ext`; la misma imagen reutiliza su asset. `--image-protocol auto\|kitty\|iterm2\|sixel\|halfblocks` (o `$MENWIK_IMAGE_PROTOCOL`). Tests de markdown, del modal, del alta y del flag | Prueba de punta a punta en Axfterm 0.15 (teclas reales con `axf` y SendKeys, capturas de pantalla): kitty y half-blocks bien (proporción, transparencia, cambio de imagen, sin restos al cerrar, alta con `a`); sixel roto (solo se ve una franja con la parte de abajo de la imagen, en el borde inferior, y desaparecen la barra de estado y la ayuda) e iTerm2 no dibuja nada. Por eso en Axfterm se fuerza kitty (`tui.DetectImageProtocol`). Pendiente: Windows Terminal y WezTerm |
 | 2026-12-22 | H7 | Commit de H6. `internal/textdiff` (diff sacado de `agents`, `Merge3`, `Merge2`), front matter en `markdown` (`ParseDoc`/`RenderDoc`), migración 3 (`sync_state`), `PageInput.Conflict`, `DeletePageVersion`, `internal/sync` y los comandos `export`, `import [--overwrite\|--skip]` y `sync <dir>`. La memoria se escribe en un solo sentido. Las imágenes con el mismo nombre y otro contenido se numeran, y nunca se pisa un archivo ni una página que cambió durante la sincronización. Tests de cada escenario y prueba con una copia de la wiki del proyecto: `export` → `import` → `export` da carpetas idénticas | `bin/menwik.exe` sin recompilar (lo usa el MCP). `sync github` responde que aún no está disponible |
+| 2026-12-22 | H8 | Commit de H7. `internal/sync`: interfaz `layout` (carpeta y wiki), `wiki.go` (nombres planos, comentario de metadatos, enlaces, `_Sidebar.md`), `git.go` y `github.go` (clon en `.menwik/cache/github-wiki`, reintento del push, bloqueo, historial reescrito, mensajes de error), bases diferidas hasta el push, y `menwik sync github`. Tests contra un remoto bare: los dos lados, borrados, conflictos, push rechazado y fallido, colisiones de nombres, memoria y sidebar. Prueba con el binario y una copia de la wiki del proyecto | Falta la prueba con una wiki real de GitHub. `bin/menwik.exe` sin recompilar |

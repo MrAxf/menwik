@@ -169,3 +169,21 @@ func replaceInText(s string, fn func(Link) string) string {
 		return fn(l)
 	})
 }
+
+// inlineLink matches [text](dest), and images so that they can be skipped.
+var inlineLink = regexp.MustCompile(`!?\[([^\[\]\n]*)\]\(([^\s()<>]+)\)`)
+
+// ReplaceInlineLinks replaces every [text](dest) link of content outside
+// code blocks and inline code with what fn returns for it. Links with a
+// title or with brackets in their text are left as they are.
+func ReplaceInlineLinks(content string, fn func(raw, text, dest string) string) string {
+	return replaceOutsideCode(content, func(s string) string {
+		return inlineLink.ReplaceAllStringFunc(s, func(m string) string {
+			if m[0] == '!' {
+				return m
+			}
+			sub := inlineLink.FindStringSubmatch(m)
+			return fn(m, sub[1], sub[2])
+		})
+	})
+}

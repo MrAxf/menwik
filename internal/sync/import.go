@@ -52,7 +52,7 @@ func Import(ctx context.Context, s *store.Store, dir, author string, existing Ex
 	var differ, todo []string
 	for _, slug := range sortedKeys(f.files) {
 		if p := pages[slug]; p != nil {
-			same, err := equal(pageDoc(p), f.files[slug].doc)
+			same, err := equal(f.pageDoc(p), f.files[slug].doc)
 			if err != nil {
 				return nil, err
 			}

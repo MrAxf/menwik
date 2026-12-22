@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
+	"github.com/MrAxf/menwik/internal/project"
 	"github.com/MrAxf/menwik/internal/sync"
 )
 
@@ -74,16 +76,21 @@ func newImportCmd() *cobra.Command {
 
 func newSyncCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "sync <dir>",
-		Short: "Sync the wiki with a folder of Markdown files, both ways",
+		Use:   "sync <dir>|github",
+		Short: "Sync the wiki with a folder or with the GitHub wiki, both ways",
 		Long: "Copy to each side what changed on the other since the last sync, deletions included.\n" +
 			"Pages changed on both sides are merged. If the changes clash, the page keeps both\n" +
 			"between conflict markers and its file is not touched: edit the page and sync again.\n" +
-			"The shared memory is written to <dir>/memory/ and never read back.",
+			"The shared memory is written to <dir>/memory/ and never read back.\n\n" +
+			"`menwik sync github` does the same with the wiki of the GitHub repository and pushes\n" +
+			"the result, using git and its credentials. The wiki is the one of the git origin, or\n" +
+			"wiki_url under [github] in .menwik/config.toml, and must have at least one page. The\n" +
+			"shared memory is published too, so anyone who can see the wiki can read it. For a\n" +
+			"folder called github use ./github.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if args[0] == "github" {
-				return errors.New("syncing with the GitHub wiki is not available yet (for a folder with that name use ./github)")
+				return syncGitHub(cmd)
 			}
 			p, s, err := openProject(cmd)
 			if err != nil {
@@ -101,6 +108,26 @@ func newSyncCmd() *cobra.Command {
 	}
 	addAgentFlag(cmd)
 	return cmd
+}
+
+func syncGitHub(cmd *cobra.Command) error {
+	p, s, err := openProject(cmd)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	url := p.Config.GitHub.WikiURL
+	if url == "" {
+		var ok bool
+		if url, ok = project.DetectGitHubWiki(p.Root); !ok {
+			return fmt.Errorf("the git origin of %s is not on GitHub: set wiki_url = \"https://github.com/<owner>/<repo>.wiki.git\" under [github] in %s", p.Root, p.ConfigPath())
+		}
+	}
+	r, err := sync.GitHub(cmd.Context(), s, sync.GitHubOptions{
+		URL: url, Dir: filepath.Join(p.CacheDir(), "github-wiki"), Root: p.Root, Author: agentName(cmd),
+	})
+	printReport(cmd.OutOrStdout(), r)
+	return err
 }
 
 func printReport(w io.Writer, r *sync.Report) {
@@ -125,6 +152,9 @@ func printReport(w io.Writer, r *sync.Report) {
 		fmt.Fprintf(w, ", %s written", count(r.ImagesSaved, "image"))
 	}
 	fmt.Fprintln(w)
+	if r.Pushed != "" {
+		fmt.Fprintf(w, "published to GitHub as commit %.7s\n", r.Pushed)
+	}
 	if conflicts > 0 {
 		fmt.Fprintf(w, "%s in conflict: edit the page to resolve it and sync again\n", count(conflicts, "page"))
 	}

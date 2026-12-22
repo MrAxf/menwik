@@ -117,7 +117,14 @@ func Folder(ctx context.Context, s *store.Store, dir, target, author string) (*R
 		return nil, emptyErr
 	}
 
-	y := &syncer{ctx: ctx, s: s, f: f, r: &Report{}, target: target, author: author}
+	y := &syncer{ctx: ctx, s: s, f: f, r: &Report{}, target: target, author: author, other: "folder"}
+	err = y.run(bases, pages)
+	return y.r.finish(f), err
+}
+
+// run syncs every page and writes the shared memory.
+func (y *syncer) run(bases map[string]store.SyncBase, pages map[string]*store.Page) error {
+	f := y.f
 	slugs := map[string]bool{}
 	for k := range bases {
 		slugs[k] = true
@@ -143,11 +150,10 @@ func Folder(ctx context.Context, s *store.Store, dir, target, author string) (*R
 			continue
 		}
 		if err != nil {
-			return y.r.finish(f), fmt.Errorf("%s: %w", slug, err)
+			return fmt.Errorf("%s: %w", slug, err)
 		}
 	}
-	err = f.exportMemory(ctx, s, y.r)
-	return y.r.finish(f), err
+	return f.exportMemory(y.ctx, y.s, y.r)
 }
 
 type syncer struct {
@@ -156,6 +162,27 @@ type syncer struct {
 	f              *folder
 	r              *Report
 	target, author string
+	other          string // name of the other side in messages and markers
+	// hold leaves in held the sync state of what was written to the folder,
+	// to be saved once it is published.
+	hold bool
+	held []func() error
+}
+
+// published records that the file of slug now has the content of d, or no
+// longer exists if d is nil.
+func (y *syncer) published(slug string, d *doc) error {
+	fn := func() error {
+		if d == nil {
+			return y.s.DeleteSyncBase(y.ctx, y.target, slug)
+		}
+		return y.setBase(slug, d)
+	}
+	if y.hold {
+		y.held = append(y.held, fn)
+		return nil
+	}
+	return fn()
 }
 
 func (y *syncer) sync(slug string, base *string, page *store.Page, fl *file) error {
@@ -164,7 +191,7 @@ func (y *syncer) sync(slug string, base *string, page *store.Page, fl *file) err
 		pageText, fileText *string
 	)
 	if page != nil {
-		pd = pageDoc(page)
+		pd = y.f.pageDoc(page)
 		t, err := pd.text()
 		if err != nil {
 			return err
@@ -205,7 +232,7 @@ func (y *syncer) sync(slug string, base *string, page *store.Page, fl *file) err
 		if err := y.writeFile(slug, pd, fl); err != nil {
 			return err
 		}
-		return y.setBase(slug, pd)
+		return y.published(slug, pd)
 	case toPage, restorePage:
 		if act == restorePage {
 			y.f.warn("%s: the page was deleted but its file was edited: page restored", slug)
@@ -222,7 +249,7 @@ func (y *syncer) sync(slug string, base *string, page *store.Page, fl *file) err
 			return err
 		}
 		y.r.add("deleted", "file", fl.path)
-		return y.s.DeleteSyncBase(y.ctx, y.target, slug)
+		return y.published(slug, nil)
 	case deletePage:
 		if err := y.s.DeletePageVersion(y.ctx, slug, page.Version); err != nil {
 			return err
@@ -238,9 +265,9 @@ func (y *syncer) sync(slug string, base *string, page *store.Page, fl *file) err
 			return err
 		}
 	}
-	merged, conflict, titleClash := mergeDocs(bd, pd, fd)
+	merged, conflict, titleClash := mergeDocs(bd, pd, fd, y.other)
 	if titleClash {
-		y.f.warn("%s: the title changed on both sides: %q in the wiki, %q in the folder", slug, pd.title, fd.title)
+		y.f.warn("%s: the title changed on both sides: %q in the wiki, %q in the %s", slug, pd.title, fd.title, y.other)
 	}
 	if conflict {
 		if err := y.writePage(slug, merged, page, true); err != nil {
@@ -256,14 +283,18 @@ func (y *syncer) sync(slug string, base *string, page *store.Page, fl *file) err
 			return err
 		}
 	}
-	if same, err := equal(merged, fd); err != nil {
+	// The page now includes the changes of the file, so the file as it is
+	// becomes the base until the merged one is written and published.
+	if err := y.setBase(slug, fd); err != nil {
 		return err
-	} else if !same {
-		if err := y.writeFile(slug, merged, fl); err != nil {
-			return err
-		}
 	}
-	return y.setBase(slug, merged)
+	if same, err := equal(merged, fd); err != nil || same {
+		return err
+	}
+	if err := y.writeFile(slug, merged, fl); err != nil {
+		return err
+	}
+	return y.published(slug, merged)
 }
 
 func (y *syncer) setBase(slug string, d *doc) error {
@@ -290,11 +321,11 @@ func (y *syncer) writePage(slug string, d *doc, cur *store.Page, conflict bool) 
 }
 
 func (y *syncer) writeFile(slug string, d *doc, old *file) error {
-	p, action := slugPath(slug), "created"
+	p, action := y.f.layout.path(slug), "created"
 	if old != nil {
 		p, action = old.path, "updated"
 	}
-	data, err := y.f.render(p, d, old)
+	data, err := y.f.render(p, slug, d, old)
 	if err != nil {
 		return err
 	}
@@ -311,8 +342,8 @@ func (y *syncer) writeFile(slug string, d *doc, old *file) error {
 // mergeDocs merges a page and its file, with the content of the last sync as
 // base (nil if they were never synced). Tags never clash. If the titles do,
 // the page's is kept.
-func mergeDocs(base, page, file *doc) (merged *doc, conflict, titleClash bool) {
-	labels := textdiff.Labels{Ours: "menwik", Theirs: "folder"}
+func mergeDocs(base, page, file *doc, other string) (merged *doc, conflict, titleClash bool) {
+	labels := textdiff.Labels{Ours: "menwik", Theirs: other}
 	merged = &doc{title: page.title}
 	var baseTags []string
 	if base == nil {

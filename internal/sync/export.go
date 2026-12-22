@@ -25,6 +25,8 @@ type Report struct {
 	Unchanged    int // pages that were already the same
 	ImagesStored int // new assets in the wiki
 	ImagesSaved  int // image files written to the folder
+	// Pushed is the commit published to GitHub, or "".
+	Pushed string
 }
 
 func (r *Report) add(action, kind, name string) {
@@ -54,14 +56,14 @@ func Export(ctx context.Context, s *store.Store, dir string) (*Report, error) {
 		return nil, err
 	}
 	for _, slug := range sortedKeys(pages) {
-		p := slugPath(slug)
+		p := f.layout.path(slug)
 		warnings := f.warnings
 		old, err := f.read(p, slug)
 		if err != nil {
 			old = nil // missing or unusable: written from scratch
 		}
 		f.warnings = warnings // the old file is being replaced: ignore its problems
-		if err := f.export(r, p, pageDoc(pages[slug]), old); err != nil {
+		if err := f.export(r, p, slug, f.pageDoc(pages[slug]), old); err != nil {
 			return r.finish(f), err
 		}
 	}
@@ -81,11 +83,16 @@ func createFolder(ctx context.Context, s *store.Store, dir string) (*folder, err
 }
 
 // export writes d to the file at p unless it already has that content.
-func (f *folder) export(r *Report, p string, d *doc, old *file) error {
-	data, err := f.render(p, d, old)
+func (f *folder) export(r *Report, p, slug string, d *doc, old *file) error {
+	data, err := f.render(p, slug, d, old)
 	if err != nil {
 		return fmt.Errorf("%s: %w", p, err)
 	}
+	return f.put(r, p, data)
+}
+
+// put writes the file at p unless it already has that content.
+func (f *folder) put(r *Report, p string, data []byte) error {
 	cur, err := f.root.ReadFile(p)
 	action := "updated"
 	switch {
@@ -120,7 +127,7 @@ func (f *folder) exportMemory(ctx context.Context, s *store.Store, r *Report) er
 		if err != nil {
 			return err
 		}
-		if err := f.export(r, slugPath(p.Slug), pageDoc(p), nil); err != nil {
+		if err := f.export(r, f.layout.path(p.Slug), p.Slug, f.pageDoc(p), nil); err != nil {
 			return err
 		}
 	}

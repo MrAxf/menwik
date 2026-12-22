@@ -1,5 +1,5 @@
-// Package sync exchanges the wiki with a folder of Markdown files: export,
-// import and two-way sync.
+// Package sync exchanges the wiki with a folder of Markdown files (export,
+// import and two-way sync) and with a GitHub wiki.
 package sync
 
 import (
@@ -41,6 +41,14 @@ func parseText(s string) (*doc, error) {
 	return &doc{title: d.Title, tags: d.Tags, content: d.Body}, nil
 }
 
+// pageDoc returns the form of a stored page that is comparable with the files
+// of the folder.
+func (f *folder) pageDoc(p *store.Page) *doc {
+	d := pageDoc(p)
+	d.content = f.layout.canon(d.content)
+	return d
+}
+
 // pageDoc returns the comparable form of a stored page.
 func pageDoc(p *store.Page) *doc {
 	content := markdown.ReplaceImages(markdown.NormalizeNewlines(p.Content), func(im markdown.Image) string {
@@ -68,6 +76,7 @@ type file struct {
 // written, not even through symbolic links.
 type folder struct {
 	root     *os.Root
+	layout   layout
 	assets   *assets
 	files    map[string]*file // by slug
 	blocked  map[string]bool  // slugs whose file exists but cannot be used
@@ -79,7 +88,7 @@ func openFolder(dir string, a *assets) (*folder, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &folder{root: root, assets: a, files: map[string]*file{}, blocked: map[string]bool{}}, nil
+	return &folder{root: root, layout: folderLayout{}, assets: a, files: map[string]*file{}, blocked: map[string]bool{}}, nil
 }
 
 func (f *folder) warn(format string, args ...any) {
@@ -99,13 +108,12 @@ func pathSlug(p string) (string, error) {
 	return store.NormalizeSlug(b.String())
 }
 
-func slugPath(slug string) string { return slug + ".md" }
-
-// scan reads every Markdown file of the folder. Directories starting with a
-// dot and the generated memory pages are ignored. Files that cannot be used
-// block their slug, so that nobody takes them for deleted.
+// scan reads every Markdown file of the folder that is a page. Directories
+// starting with a dot are ignored. Files that cannot be used block their
+// slug, so that nobody takes them for deleted.
 func (f *folder) scan() error {
-	return fs.WalkDir(f.root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+	var paths []string
+	err := fs.WalkDir(f.root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -115,36 +123,36 @@ func (f *folder) scan() error {
 			}
 			return nil
 		}
-		if !strings.EqualFold(path.Ext(p), ".md") {
-			return nil
+		if strings.EqualFold(path.Ext(p), ".md") {
+			paths = append(paths, p)
 		}
-		slug, err := pathSlug(p)
-		if err != nil {
-			f.warn("%s: skipped, its name does not make a valid slug", p)
-			return nil
-		}
-		if store.IsMemorySlug(slug) {
-			return nil
-		}
-		if other := f.files[slug]; other != nil {
-			f.warn("%s and %s: skipped, both are the page %s", other.path, p, slug)
-			delete(f.files, slug)
-			f.blocked[slug] = true
-			return nil
-		}
-		if f.blocked[slug] {
-			f.warn("%s: skipped, another file is the page %s too", p, slug)
-			return nil
-		}
-		fl, err := f.read(p, slug)
-		if err != nil {
-			f.warn("%s: skipped: %v", p, err)
-			f.blocked[slug] = true
-			return nil
-		}
-		f.files[slug] = fl
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	found := map[string]string{}
+	for _, n := range f.layout.identify(f, paths) {
+		if other, ok := found[n.slug]; ok {
+			f.warn("%s and %s: skipped, both are the page %s", other, n.path, n.slug)
+			f.blocked[n.slug] = true
+			continue
+		}
+		found[n.slug] = n.path
+	}
+	for _, slug := range sortedKeys(found) {
+		if f.blocked[slug] {
+			continue
+		}
+		fl, err := f.read(found[slug], slug)
+		if err != nil {
+			f.warn("%s: skipped: %v", found[slug], err)
+			f.blocked[slug] = true
+			continue
+		}
+		f.files[slug] = fl
+	}
+	return nil
 }
 
 func (f *folder) read(p, slug string) (*file, error) {
@@ -152,7 +160,7 @@ func (f *folder) read(p, slug string) (*file, error) {
 	if err != nil {
 		return nil, err
 	}
-	meta, err := markdown.ParseDoc(raw)
+	meta, err := f.layout.parse(p, raw)
 	if err != nil {
 		return nil, err
 	}
@@ -223,9 +231,9 @@ func (f *folder) imageAsset(from, dest string) (string, bool) {
 // errChanged is returned when a file is not as it was when it was scanned.
 var errChanged = errors.New("the file changed meanwhile")
 
-// render returns the content for the file of a page. old is the current
-// file, or nil. The images it needs are written to the folder.
-func (f *folder) render(p string, d *doc, old *file) ([]byte, error) {
+// render returns the content for the file p of the page slug. old is the
+// current file, or nil. The images it needs are written to the folder.
+func (f *folder) render(p, slug string, d *doc, old *file) ([]byte, error) {
 	out := markdown.Doc{Title: d.title, Tags: d.tags}
 	if old != nil {
 		out.Meta = old.meta.Meta
@@ -256,7 +264,7 @@ func (f *folder) render(p string, d *doc, old *file) ([]byte, error) {
 	if failed != nil {
 		return nil, failed
 	}
-	s, err := markdown.RenderDoc(out)
+	s, err := f.layout.format(slug, out)
 	if err != nil {
 		return nil, err
 	}

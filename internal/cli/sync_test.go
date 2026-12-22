@@ -2,6 +2,7 @@ package cli
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -49,7 +50,49 @@ func TestExportImportSync(t *testing.T) {
 	if _, err := run(t, "import", filepath.Join(docs, "missing"), "--project", a); err == nil {
 		t.Error("missing folder: want an error")
 	}
-	if _, err := run(t, "sync", "github", "--project", a); err == nil {
-		t.Error("sync github: want an error")
+}
+
+func TestSyncGitHub(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %q: %v\n%s", args, err, out)
+		}
+	}
+	if out, err := run(t, "init", "--project", dir); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if _, err := run(t, "sync", "github", "--project", dir); err == nil || !strings.Contains(err.Error(), "wiki_url") {
+		t.Errorf("without a URL: %v", err)
+	}
+
+	// The wiki is a local repository with a page.
+	remote, web := filepath.Join(t.TempDir(), "wiki.git"), t.TempDir()
+	git("init", "-q", "--bare", "--initial-branch=master", remote)
+	git("clone", "-q", remote, web)
+	if err := os.WriteFile(filepath.Join(web, "Home.md"), []byte("Welcome\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("-C", web, "add", ".")
+	git("-C", web, "-c", "user.name=w", "-c", "user.email=w@x.org", "commit", "-q", "-m", "first")
+	git("-C", web, "push", "-q", "origin", "HEAD:master")
+	git("init", "-q", dir)
+	git("-C", dir, "config", "user.name", "Project Author")
+	git("-C", dir, "config", "user.email", "p@x.org")
+	cfg := "[github]\nwiki_url = '" + remote + "'\n"
+	if err := os.WriteFile(filepath.Join(dir, ".menwik", "config.toml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(t, "sync", "github", "--project", dir)
+	if err != nil || !strings.Contains(out, "created     page  home") || !strings.Contains(out, "published to GitHub as commit") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	author, err := exec.Command("git", "--git-dir="+remote, "log", "-1", "--format=%an").Output()
+	if err != nil || strings.TrimSpace(string(author)) != "Project Author" {
+		t.Errorf("author = %q, %v", author, err)
+	}
+	if out, err = run(t, "sync", "github", "--project", dir); err != nil || strings.Contains(out, "published") {
+		t.Errorf("second sync: %v\n%s", err, out)
 	}
 }
