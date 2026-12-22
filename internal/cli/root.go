@@ -23,6 +23,7 @@ func NewRootCmd() *cobra.Command {
 	}
 	root.SetVersionTemplate(buildinfo.Get().String() + "\n")
 	root.PersistentFlags().String("project", "", "project directory (default: search for .menwik from the working directory up)")
+	root.Flags().String("image-protocol", "", "how the TUI draws images: auto, kitty, iterm2, sixel or halfblocks (default: $MENWIK_IMAGE_PROTOCOL, or auto)")
 	root.AddCommand(newVersionCmd(), newInitCmd(), newSearchCmd(), newReindexCmd(), newGoalCmd(), newMemCmd(), newMCPCmd(), newSetupCmd())
 	return root
 }

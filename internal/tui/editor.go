@@ -160,6 +160,8 @@ func (m *model) editorKey(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case key.Matches(k, m.keys.EditorExt):
 		return m.runExternal(&externalEdit{slug: e.slug, content: e.body.Value(), inEditor: true})
+	case key.Matches(k, m.keys.InsertImage):
+		return m.promptInsertImage()
 	case key.Matches(k, m.keys.NextField):
 		return e.focus(e.field + 1)
 	case key.Matches(k, m.keys.PrevField):

@@ -11,11 +11,11 @@ func bind(help string, keys ...string) key.Binding {
 type keyMap struct {
 	Up, Down, PageUp, PageDown, Top, Bottom key.Binding
 
-	Focus, Open, Back, Search, Links, New, Edit, ExtEdit, Rename, Delete, Conflicts, Memory, Help, Quit key.Binding
+	Focus, Open, Back, Search, Links, New, Edit, ExtEdit, Rename, Delete, Conflicts, Memory, Images, AddImage, Help, Quit key.Binding
 
 	NewGoal, AddNote, Status, Close key.Binding
 
-	Save, NextField, PrevField, Cancel, EditorExt, PrevType, NextType key.Binding
+	Save, NextField, PrevField, Cancel, EditorExt, InsertImage, PrevType, NextType key.Binding
 }
 
 func newKeyMap() keyMap {
@@ -39,6 +39,8 @@ func newKeyMap() keyMap {
 		Delete:    bind("delete", "d"),
 		Conflicts: bind("conflicts", "c"),
 		Memory:    bind("memory", "m"),
+		Images:    bind("images", "o"),
+		AddImage:  bind("add image", "a"),
 		Help:      bind("help", "?"),
 		Quit:      bind("quit", "q", "ctrl+c"),
 
@@ -47,13 +49,14 @@ func newKeyMap() keyMap {
 		Status:  bind("cycle status", "s"),
 		Close:   bind("back", "esc"),
 
-		Save:      bind("save", "ctrl+s"),
-		NextField: bind("next field", "tab"),
-		PrevField: bind("prev field", "shift+tab"),
-		Cancel:    bind("cancel", "esc"),
-		EditorExt: bind("$EDITOR", "ctrl+e"),
-		PrevType:  bind("type", "left"),
-		NextType:  bind("type", "right"),
+		Save:        bind("save", "ctrl+s"),
+		NextField:   bind("next field", "tab"),
+		PrevField:   bind("prev field", "shift+tab"),
+		Cancel:      bind("cancel", "esc"),
+		EditorExt:   bind("$EDITOR", "ctrl+e"),
+		InsertImage: bind("insert image", "ctrl+o"),
+		PrevType:    bind("type", "left"),
+		NextType:    bind("type", "right"),
 	}
 	k.Memory.SetHelp("m", "memory")
 	return k

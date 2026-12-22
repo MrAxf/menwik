@@ -99,6 +99,12 @@ type Link struct {
 // ReplaceLinks replaces every [[...]] link of content outside code blocks
 // and inline code with what fn returns for it.
 func ReplaceLinks(content string, fn func(Link) string) string {
+	return replaceOutsideCode(content, func(s string) string { return replaceInText(s, fn) })
+}
+
+// replaceOutsideCode returns content with fn applied to every piece of text
+// outside fenced code blocks and inline code spans.
+func replaceOutsideCode(content string, fn func(string) string) string {
 	lines := strings.Split(content, "\n")
 	fence := ""
 	for i, line := range lines {
@@ -118,13 +124,14 @@ func ReplaceLinks(content string, fn func(Link) string) string {
 	return strings.Join(lines, "\n")
 }
 
-// replaceInLine replaces the links of one line outside its inline code spans.
-func replaceInLine(line string, fn func(Link) string) string {
+// replaceInLine applies fn to the text of one line outside its inline code
+// spans.
+func replaceInLine(line string, fn func(string) string) string {
 	var b strings.Builder
 	for {
 		start := strings.IndexByte(line, '`')
 		if start < 0 {
-			b.WriteString(replaceInText(line, fn))
+			b.WriteString(fn(line))
 			return b.String()
 		}
 		n := 1
@@ -133,11 +140,11 @@ func replaceInLine(line string, fn func(Link) string) string {
 		}
 		closing := strings.Index(line[start+n:], strings.Repeat("`", n))
 		if closing < 0 {
-			b.WriteString(replaceInText(line, fn))
+			b.WriteString(fn(line))
 			return b.String()
 		}
 		end := start + n + closing + n
-		b.WriteString(replaceInText(line[:start], fn))
+		b.WriteString(fn(line[:start]))
 		b.WriteString(line[start:end])
 		line = line[end:]
 	}

@@ -177,7 +177,7 @@ type markdownRenderer struct {
 }
 
 func (mr *markdownRenderer) render(src string, width int, dark bool) string {
-	src = showLinks(src)
+	src = showImages(showLinks(src))
 	if mr.r == nil || mr.width != width || mr.dark != dark {
 		style := "light"
 		if dark {

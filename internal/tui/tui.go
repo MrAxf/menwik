@@ -26,6 +26,9 @@ type Options struct {
 	Editor string
 	// Name is shown in the status bar, usually the project directory.
 	Name string
+	// ImageProtocol forces how images are drawn; the zero value detects what
+	// the terminal supports.
+	ImageProtocol tea.ImageProtocol
 }
 
 // Run opens the TUI on s and blocks until the user quits.
@@ -35,7 +38,11 @@ func Run(s *store.Store, opts Options) error {
 		return err
 	}
 	defer m.close()
-	_, err = tea.NewProgram(m).Run()
+	var popts []tea.ProgramOption
+	if opts.ImageProtocol != tea.ImageProtocolAuto {
+		popts = append(popts, tea.WithImageProtocol(opts.ImageProtocol))
+	}
+	_, err = tea.NewProgram(m, popts...).Run()
 	return err
 }
 
@@ -93,6 +100,9 @@ type model struct {
 
 	status    string
 	statusErr bool
+
+	// imageSupport is how the terminal draws images, once it told.
+	imageSupport *tea.ImageSupportMsg
 }
 
 func newModel(ctx context.Context, s *store.Store, opts Options) (*model, error) {
@@ -140,7 +150,7 @@ func (m *model) setStyles(dark bool) {
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(tea.RequestBackgroundColor, reloadTick())
+	return tea.Batch(tea.RequestBackgroundColor, tea.RequestImageSupport, reloadTick())
 }
 
 func (m *model) setStatus(format string, args ...any) {
@@ -169,6 +179,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, reloadTick()
 	case externalDoneMsg:
 		return m, m.externalDone(msg)
+	case tea.ImageSupportMsg:
+		m.imageSupport = &msg
+		return m, nil
 	}
 	if m.overlay != nil {
 		return m, m.overlay.update(m, msg)
@@ -228,6 +241,10 @@ func (m *model) wikiKey(k tea.KeyPressMsg) tea.Cmd {
 		m.toggleConflicts()
 	case key.Matches(k, keys.Memory):
 		m.openMemory()
+	case key.Matches(k, keys.Images):
+		m.openImages()
+	case key.Matches(k, keys.AddImage):
+		return m.promptAddImage()
 	default:
 		if m.focus == focusViewer {
 			m.viewer.scroll(k, keys)
@@ -497,7 +514,7 @@ func (m *model) helpBindings() ([]key.Binding, [][]key.Binding) {
 	k := m.keys
 	switch m.screen {
 	case screenEditor:
-		short := []key.Binding{k.Save, k.NextField, k.EditorExt, k.Cancel}
+		short := []key.Binding{k.Save, k.NextField, k.EditorExt, k.InsertImage, k.Cancel}
 		return short, [][]key.Binding{short}
 	case screenMemory:
 		short := []key.Binding{k.Up, k.Down, k.AddNote, k.NewGoal, k.Status, k.Search, k.Close, k.Help}
@@ -507,11 +524,11 @@ func (m *model) helpBindings() ([]key.Binding, [][]key.Binding) {
 			{k.Search, k.Close, k.Help, k.Quit},
 		}
 	}
-	short := []key.Binding{k.Search, k.Open, k.Links, k.Edit, k.ExtEdit, k.New, k.Memory, k.Help, k.Quit}
+	short := []key.Binding{k.Search, k.Open, k.Links, k.Images, k.Edit, k.ExtEdit, k.New, k.Memory, k.Help, k.Quit}
 	return short, [][]key.Binding{
 		{k.Up, k.Down, k.PageUp, k.PageDown, k.Top, k.Bottom},
-		{k.Focus, k.Open, k.Back, k.Links, k.Search},
-		{k.New, k.Edit, k.ExtEdit, k.Rename, k.Delete},
+		{k.Focus, k.Open, k.Back, k.Links, k.Images, k.Search},
+		{k.New, k.Edit, k.ExtEdit, k.AddImage, k.Rename, k.Delete},
 		{k.Conflicts, k.Memory, k.Help, k.Quit},
 	}
 }
@@ -566,10 +583,17 @@ func (m *model) View() tea.View {
 	default:
 		body = lipgloss.JoinHorizontal(lipgloss.Top, m.treeView(m.treeWidth(), h), m.viewer.view(m, m.width-m.treeWidth(), h))
 	}
+	var images []tea.Image
 	if m.overlay != nil {
 		body = lipgloss.Place(m.width, h, lipgloss.Center, lipgloss.Center, m.overlay.view(m))
+		if io, ok := m.overlay.(imagesOverlay); ok {
+			// The modal fills the body, which starts at the top of the
+			// view, so its coordinates are the view's.
+			images = io.images(m)
+		}
 	}
 	v := tea.NewView(lipgloss.JoinVertical(lipgloss.Left, body, m.statusView(), m.helpView()))
+	v.Images = images
 	v.AltScreen = true
 	v.WindowTitle = "menwik"
 	return v

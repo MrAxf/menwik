@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/MrAxf/menwik/internal/project"
 	"github.com/MrAxf/menwik/internal/store"
 )
@@ -196,5 +198,30 @@ func TestMCPCommand(t *testing.T) {
 	// Without a project the server must fail before touching stdio.
 	if _, err := run(t, "mcp", "--project", t.TempDir()); err == nil {
 		t.Error("mcp without .menwik: want an error")
+	}
+}
+
+func TestImageProtocolFlag(t *testing.T) {
+	if _, err := run(t, "--image-protocol", "bogus", "--project", t.TempDir()); err == nil || !strings.Contains(err.Error(), "unknown image protocol") {
+		t.Fatalf("bogus protocol: %v", err)
+	}
+
+	t.Setenv("TERM_PROGRAM", "axfterm")
+	t.Setenv("TMUX", "")
+	t.Setenv("STY", "")
+	if got, err := imageProtocol(NewRootCmd()); err != nil || got != tea.ImageProtocolKitty {
+		t.Errorf("auto in Axfterm: %v, %v", got, err)
+	}
+
+	t.Setenv("MENWIK_IMAGE_PROTOCOL", "sixel")
+	root := NewRootCmd()
+	if got, err := imageProtocol(root); err != nil || got != tea.ImageProtocolSixel {
+		t.Errorf("from env: %v, %v", got, err)
+	}
+	if err := root.Flags().Set("image-protocol", "halfblocks"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := imageProtocol(root); err != nil || got != tea.ImageProtocolHalfBlocks {
+		t.Errorf("flag over env: %v, %v", got, err)
 	}
 }
