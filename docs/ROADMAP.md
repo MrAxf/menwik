@@ -4,8 +4,8 @@
 
 ## Estado actual
 
-- **Hito en curso:** H6, imágenes en la TUI (tareas hechas; probado de punta a punta en Axfterm con kitty y half-blocks; faltan Windows Terminal y WezTerm). Siguen pendientes la prueba con un agente real, que cierra H3 y H4, y el recorrido de H5 con el teclado.
-- **Siguiente tarea:** acabar el criterio de cierre de H6 a mano en Windows Terminal (sixel) y en WezTerm (iTerm2), comprobando también que al cerrar no quedan restos. Después, H7 (import, export y sincronización con una carpeta).
+- **Hito en curso:** H7 terminado (import, export y sincronización con una carpeta), sin commit. Siguen pendientes tres comprobaciones manuales: el agente real que cierra H3 y H4, el recorrido de H5 con el teclado y H6 en Windows Terminal (sixel) y WezTerm (iTerm2), mirando también que al cerrar no quedan restos.
+- **Siguiente tarea:** H8 (sincronización con la wiki de GitHub), reutilizando `internal/sync` y `textdiff.Merge3`. Antes de usar el binario nuevo con el `.menwik` del proyecto, recompilar `bin/menwik.exe` y reiniciar el MCP: la migración 3 hace que un binario anterior ya no pueda abrir la base.
 - **Bloqueos:** ninguno
 
 ## Objetivo
@@ -36,6 +36,10 @@ Se accede a ella desde una **TUI** (ecosistema Charm) pensada para personas y de
 | Rutas de `setup` (verificadas dic. 2026) | Claude: `.mcp.json` / `~/.claude.json` (`mcpServers`, `type: stdio`) + `CLAUDE.md` / `~/.claude/CLAUDE.md`. Codex: `.codex/config.toml` (solo en proyectos de confianza) / `~/.codex/config.toml` (`[mcp_servers.menwik]`) + `AGENTS.md` / `~/.codex/AGENTS.md`. Gemini: `.gemini/settings.json` / `~/.gemini/settings.json` (`mcpServers`, sin `type`) + `GEMINI.md` / `~/.gemini/GEMINI.md`. Copilot CLI: `.github/mcp.json` / `~/.copilot/mcp-config.json` o `$COPILOT_HOME` (`mcpServers`, `type: local`, `tools: ["*"]`) + `.github/copilot-instructions.md` / `~/.copilot/copilot-instructions.md`. VS Code: `.vscode/mcp.json` / `<UserConfigDir>/Code/User/mcp.json` (`servers`, `type: stdio`) + `.github/copilot-instructions.md` (sin instrucciones de usuario). Se registra `menwik mcp` sin ruta: `menwik` tiene que estar en el PATH |
 | Identidad MCP | `MENWIK_AGENT` tiene prioridad; si no está, `clientInfo.name` del handshake; si tampoco, `mcp` |
 | Imágenes en la TUI | Soporte nativo de Bubble Tea v2.4 (`tea.View.Images`): detecta el protocolo (consulta kitty, XTVERSION, DA1 para sixel, `TERM`/`TERM_PROGRAM`, tmux y screen), codifica en kitty (placeholders Unicode), iTerm2, sixel o half-blocks y borra el gráfico cuando la imagen sale de la vista. `--image-protocol` o `$MENWIK_IMAGE_PROTOCOL` lo fuerzan con `tea.WithImageProtocol`. En Axfterm (`TERM_PROGRAM=axfterm`, fuera de tmux y screen) se usa kitty: responde a la consulta kitty pero no da su nombre, así que Bubble Tea elegiría sixel, que Axfterm 0.15 dibuja mal. No hay paquete `termimg` propio. Se decodifican PNG, JPEG, GIF y WebP (`golang.org/x/image/webp`) |
+| Carpeta de Markdown | `a/b` ↔ `a/b.md` con front matter `title` y `tags` (`go.yaml.in/yaml/v4` v4.0.0; las demás claves se conservan en el archivo, no en la base). Ruta → slug sin acentos (`golang.org/x/text`). Lectura y escritura con `os.Root`, sin salir de la carpeta |
+| Merge | Propio, por líneas (`internal/textdiff`, compartido con el diff de `setup`), con marcadores `menwik` / `folder`. Con conflicto, los marcadores van solo a la página y el archivo no se toca hasta resolverla. Sin base común, toda diferencia es conflicto |
+| Borrados en `sync` | Se propagan si el otro lado no cambió; si cambió, gana la edición. Una carpeta vacía o ausente que ya se había sincronizado es un error, para no borrar la wiki |
+| `import` sobre páginas existentes | Si alguna tiene otro contenido no se importa nada, salvo con `--overwrite` o `--skip` |
 | Idioma | El código, la CLI y la TUI en inglés; la documentación en el idioma que se quiera |
 
 ## Alcance
@@ -76,7 +80,8 @@ internal/store/             # sqlite, migraciones, pages, revisions, links, tags
 internal/markdown/          # front matter, parseo de [[links]] y ![](img), reescritura de rutas
 internal/mcpserver/         # registro de tools sobre store
 internal/agents/            # un adaptador por agente (claude, codex, gemini, copilot, vscode)
-internal/sync/              # fsdir (import/export/sync carpeta) y github (clon en .menwik/cache)
+internal/sync/              # carpeta (export, import, sync) y github (clon en .menwik/cache)
+internal/textdiff/          # diff y merge a tres bandas por líneas
 internal/tui/               # modelos Bubble Tea por pantalla (las imágenes, con tea.View.Images)
 ```
 
@@ -167,11 +172,11 @@ Contenido de `.menwik/`: `menwik.db`, `config.toml`, `.gitignore` y `cache/` (cl
 **Criterio de cierre:** la imagen se ve en kitty o WezTerm, en Windows Terminal (sixel) y, con half-block, en un terminal sin soporte gráfico.
 
 ### H7: Import, export y sincronización con una carpeta
-- [ ] `markdown`: front matter (`title`, `tags`), conversión entre ruta y slug, y reescritura de rutas de imágenes en los dos sentidos (relativas ↔ `assets/<nombre>`).
-- [ ] `menwik export <dir>`: páginas como `.md`, imágenes en `assets/` y memoria en `memory/<goal>.md` (solo lectura).
-- [ ] `menwik import <dir>`: crea o actualiza páginas e importa las imágenes referenciadas. `--overwrite`/`--skip`.
-- [ ] `menwik sync <dir>`: bidireccional usando `sync_state` como base; si los dos lados cambiaron, merge a tres bandas (diff3) y, si hay conflicto, se guardan los marcadores y `conflict=1`.
-- [ ] Tests con carpetas temporales para los escenarios: solo local, solo base de datos, ambos, borrado en un lado.
+- [x] `markdown`: front matter (`title`, `tags`), conversión entre ruta y slug, y reescritura de rutas de imágenes en los dos sentidos (relativas ↔ `assets/<nombre>`).
+- [x] `menwik export <dir>`: páginas como `.md`, imágenes en `assets/` y memoria en `memory/<goal>.md` (solo lectura).
+- [x] `menwik import <dir>`: crea o actualiza páginas e importa las imágenes referenciadas. `--overwrite`/`--skip`.
+- [x] `menwik sync <dir>`: bidireccional usando `sync_state` como base; si los dos lados cambiaron, merge a tres bandas (diff3) y, si hay conflicto, se guardan los marcadores y `conflict=1`.
+- [x] Tests con carpetas temporales para los escenarios: solo local, solo base de datos, ambos, borrado en un lado.
 
 **Criterio de cierre:** exportar y volver a importar (`export` → `import`) deja el mismo contenido.
 
@@ -220,6 +225,9 @@ _(Lo que surja fuera de alcance se anota aquí para decidir más adelante.)_
 - TUI: los `[[links]]` se ven como código inline con `↗`; no se pueden seguir con el ratón ni seleccionar dentro del texto (se usa el selector `l`).
 - Axfterm 0.15: sixel sale mal (una franja con la parte de abajo de la imagen y la pantalla desplazada) e iTerm2 no dibuja nada. Es un problema de Axfterm, no de menwik; si se arregla, se puede quitar la excepción de `tui.DetectImageProtocol`.
 - `axf terminal send --text` llega como pegado (bracketed paste), así que no sirve para pulsar letras en pruebas automáticas de la TUI.
+- `--dry-run` en `import` y `sync` para ver los cambios antes de aplicarlos.
+- Al importar, convertir los enlaces relativos `[texto](otra.md)` en `[[slug]]`; hoy se dejan como están.
+- `sync` no borra de la carpeta las imágenes que ya no usa ninguna página.
 
 ## Registro de sesiones
 | Fecha | Hito | Hecho | Pendiente / notas |
@@ -233,3 +241,4 @@ _(Lo que surja fuera de alcance se anota aquí para decidir más adelante.)_
 | 2026-12-20 | H9 (parcial) | Limpieza de menwik: quitados los archivos de `menwik setup` de la raíz y el `.menwik` de prueba (copia en el scratchpad de la sesión). `.menwik` recreado con `init` y una wiki de 10 páginas (`inicio`, `arq/*`, `uso/*`, `dev/desarrollo`, `proyecto/*`). Memoria con 6 objetivos abiertos (H3–H9) y sus notas pendientes. `.mcp.json` con ruta absoluta al binario | Recargar los MCP de Claude Code (`/mcp` o reinicio) para que `menwik` conecte. Las páginas y notas se escribieron con la API del store, porque el MCP no estaba conectado |
 | 2026-12-20 | H5 | Charm v2 (`bubbletea` v2.4.1, `bubbles` v2.2.2, `lipgloss` v2.1.1, `glamour` v2.1.0). Store: `RenamePage` (reescribe los `[[links]]` entrantes como nueva versión con revisión; el título por defecto sigue al slug), `SetConflict`, guardar limpia `conflict`, `Watcher` con `PRAGMA data_version` sobre una conexión fija. `markdown.ReplaceLinks`/`RewriteLinks` (respetan código). `internal/tui`: árbol jerárquico con carpetas sintéticas y sección Memory, visor Glamour (dark/light según `BackgroundColorMsg`) con cabecera y backlinks, búsqueda incremental con debounce de 150 ms, editor `textarea` (`i`) y `$EDITOR` (`e`, `ctrl+e` desde el editor) con diálogo de conflicto (sobrescribir / descartar y recargar / seguir), crear/renombrar/borrar con confirmación, selector de enlaces y backlinks con historial (`backspace`), pantalla de memoria (objetivos, estado, alta de notas y objetivos), recarga cada 2 s, filtro e indicador de conflictos, ayuda con `bubbles/help`. `menwik` sin argumentos abre la TUI (autor `$MENWIK_AGENT` o `tui`). Tests del modelo sin terminal. Arrancada en un terminal real: render, navegación, recarga ante `menwik mem add` y salida | Recorrido manual completo con teclado pendiente (las letras no se pueden enviar con `axf`). Ideas aparcadas: `ctrl+c` en editor, tabuladores, estilo de encabezados, enlaces en el texto |
 | 2026-12-21 | H6 | Bubble Tea v2.4.1 ya trae imágenes (`View.Images`, detección, kitty/iTerm2/sixel/half-blocks): se usa en lugar de un `termimg` propio. `markdown`: `ExtractImages`, `ReplaceImages`, `AssetName` (`assets/<nombre>`, también `./` y `/`, URL-decoded), `AssetRef` (escapa espacios y paréntesis) y el helper común `replaceOutsideCode` para enlaces e imágenes. TUI: marcadores `▣ img: nombre` en el visor; `o` abre el modal (o un selector si hay varias) que ocupa el cuerpo, con nombre, píxeles, MIME, tamaño y protocolo, `←/→` para pasar de imagen y errores dentro del modal (no es asset, no existe, no se decodifica); `a` en el visor añade una imagen al final de la página (reintenta sobre la versión nueva si otro escribió entre medias) y `ctrl+o` en el editor la inserta en el cursor; nombres ocupados por otra imagen → `nombre-2.ext`; la misma imagen reutiliza su asset. `--image-protocol auto\|kitty\|iterm2\|sixel\|halfblocks` (o `$MENWIK_IMAGE_PROTOCOL`). Tests de markdown, del modal, del alta y del flag | Prueba de punta a punta en Axfterm 0.15 (teclas reales con `axf` y SendKeys, capturas de pantalla): kitty y half-blocks bien (proporción, transparencia, cambio de imagen, sin restos al cerrar, alta con `a`); sixel roto (solo se ve una franja con la parte de abajo de la imagen, en el borde inferior, y desaparecen la barra de estado y la ayuda) e iTerm2 no dibuja nada. Por eso en Axfterm se fuerza kitty (`tui.DetectImageProtocol`). Pendiente: Windows Terminal y WezTerm |
+| 2026-12-22 | H7 | Commit de H6. `internal/textdiff` (diff sacado de `agents`, `Merge3`, `Merge2`), front matter en `markdown` (`ParseDoc`/`RenderDoc`), migración 3 (`sync_state`), `PageInput.Conflict`, `DeletePageVersion`, `internal/sync` y los comandos `export`, `import [--overwrite\|--skip]` y `sync <dir>`. La memoria se escribe en un solo sentido. Las imágenes con el mismo nombre y otro contenido se numeran, y nunca se pisa un archivo ni una página que cambió durante la sincronización. Tests de cada escenario y prueba con una copia de la wiki del proyecto: `export` → `import` → `export` da carpetas idénticas | `bin/menwik.exe` sin recompilar (lo usa el MCP). `sync github` responde que aún no está disponible |

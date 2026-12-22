@@ -60,6 +60,9 @@ type PageInput struct {
 	Content string
 	Tags    []string
 	Author  string // agent or user recorded in updated_by
+	// Conflict marks the page as holding an unresolved sync conflict. Any
+	// other write clears the mark.
+	Conflict bool
 }
 
 var slugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$`)
@@ -111,9 +114,9 @@ func (s *Store) CreatePage(ctx context.Context, in PageInput) (*Page, error) {
 	var page *Page
 	err = s.withTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
-			`INSERT INTO pages (slug, title, content, version, created_at, updated_at, updated_by)
-			 VALUES (?, ?, ?, 1, ?, ?, ?) ON CONFLICT(slug) DO NOTHING`,
-			slug, title, in.Content, ts, ts, in.Author)
+			`INSERT INTO pages (slug, title, content, version, conflict, created_at, updated_at, updated_by)
+			 VALUES (?, ?, ?, 1, ?, ?, ?, ?) ON CONFLICT(slug) DO NOTHING`,
+			slug, title, in.Content, in.Conflict, ts, ts, in.Author)
 		if err != nil {
 			return err
 		}
@@ -157,12 +160,12 @@ func (s *Store) UpdatePage(ctx context.Context, in PageInput, expectedVersion in
 		if err := s.saveRevision(ctx, tx, cur); err != nil {
 			return err
 		}
-		// Saving a page resolves its sync conflict: the editor has seen the
-		// markers and chosen what to keep.
+		// Saving a page resolves its sync conflict, unless the write is the
+		// sync's own: the editor has seen the markers and chosen what to keep.
 		res, err := tx.ExecContext(ctx,
-			`UPDATE pages SET title = ?, content = ?, version = version + 1, conflict = 0, updated_at = ?, updated_by = ?
+			`UPDATE pages SET title = ?, content = ?, version = version + 1, conflict = ?, updated_at = ?, updated_by = ?
 			 WHERE id = ? AND version = ?`,
-			title, in.Content, now(), in.Author, cur.ID, expectedVersion)
+			title, in.Content, in.Conflict, now(), in.Author, cur.ID, expectedVersion)
 		if err != nil {
 			return err
 		}
@@ -438,6 +441,29 @@ func (s *Store) DeletePage(ctx context.Context, slug string) error {
 		return fmt.Errorf("page %q: %w", n, ErrNotFound)
 	}
 	return nil
+}
+
+// DeletePageVersion deletes a page if its current version is
+// expectedVersion; otherwise it returns a *ConflictError.
+func (s *Store) DeletePageVersion(ctx context.Context, slug string, expectedVersion int64) error {
+	n, err := NormalizeSlug(slug)
+	if err != nil {
+		return err
+	}
+	if IsMemorySlug(n) {
+		return readOnlyError(n)
+	}
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		cur, err := getPage(ctx, tx, n)
+		if err != nil {
+			return err
+		}
+		if cur.Version != expectedVersion {
+			return &ConflictError{Expected: expectedVersion, Current: cur}
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM pages WHERE id = ?`, cur.ID)
+		return err
+	})
 }
 
 // Backlinks returns the pages that link to slug, sorted by slug. The target

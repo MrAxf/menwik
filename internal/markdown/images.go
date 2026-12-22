@@ -22,10 +22,25 @@ const AssetPrefix = "assets/"
 
 // AssetRef returns the reference to the asset name: ![name](assets/name).
 func AssetRef(name string) string {
-	dest := (&url.URL{Path: name}).EscapedPath()
-	dest = strings.NewReplacer("(", "%28", ")", "%29").Replace(dest)
 	alt := strings.NewReplacer("[", "", "]", "").Replace(name)
-	return "![" + alt + "](" + AssetPrefix + dest + ")"
+	return "![" + alt + "](" + EscapeDest(AssetPrefix+name) + ")"
+}
+
+// EscapeDest escapes a slash-separated relative path for use as a link or
+// image destination.
+func EscapeDest(p string) string {
+	dest := (&url.URL{Path: p}).EscapedPath()
+	return strings.NewReplacer("(", "%28", ")", "%29").Replace(dest)
+}
+
+// WithDest returns the reference pointing to dest, which must be already
+// escaped. The alt text and the title are kept.
+func (im Image) WithDest(dest string) string {
+	loc := imageRef.FindStringSubmatchIndex(im.Raw)
+	if loc == nil {
+		return im.Raw
+	}
+	return im.Raw[:loc[4]] + dest + im.Raw[loc[5]:]
 }
 
 // ExtractImages returns the image references of content outside code blocks

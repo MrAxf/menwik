@@ -12,7 +12,7 @@ import (
 
 // addAgentFlag adds --agent, the author recorded on goals and notes.
 func addAgentFlag(cmd *cobra.Command) {
-	cmd.PersistentFlags().String("agent", "", "author recorded on goals and notes (default: $MENWIK_AGENT, or \"cli\")")
+	cmd.PersistentFlags().String("agent", "", "author recorded on what is written (default: $MENWIK_AGENT, or \"cli\")")
 }
 
 func agentName(cmd *cobra.Command) string {

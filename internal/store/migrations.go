@@ -118,6 +118,17 @@ CREATE TRIGGER memories_fts_au AFTER UPDATE OF content, tags ON memories BEGIN
 	INSERT INTO memories_fts(rowid, content, tags) VALUES (new.id, new.content, new.tags);
 END;
 `,
+	// 3: the state both sides had after the last sync, the base of the next
+	// three-way merge.
+	`
+CREATE TABLE sync_state (
+	target       TEXT NOT NULL,
+	key          TEXT NOT NULL,
+	base_hash    TEXT NOT NULL,
+	base_content TEXT NOT NULL,
+	PRIMARY KEY (target, key)
+) WITHOUT ROWID;
+`,
 }
 
 // SchemaVersion is the user_version of a fully migrated database.
