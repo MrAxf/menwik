@@ -12,7 +12,10 @@ import (
 func newSearchCmd() *cobra.Command {
 	var limit int
 	cmd := &cobra.Command{
-		Use:   "search <query>...",
+		Use:     "search <query>...",
+		GroupID: groupContent,
+		Example: "  menwik search storage\n" +
+			"  menwik search sqlite migr* --limit 5",
 		Short: "Full-text search over the wiki and the shared memory",
 		Long: "Search page titles and contents and the current memory notes. Every word must\n" +
 			"match; end a word with * to match it as a prefix. Results are sorted by relevance;\n" +

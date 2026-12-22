@@ -29,6 +29,12 @@ func newGoalCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "goal",
 		Short: "Manage the goals that group memory notes",
+		Long: "A goal groups the notes of one piece of work, so that the agents working on it share\n" +
+			"what they find out and decide. Its notes are shown in the read-only page memory/<slug>.",
+		GroupID: groupContent,
+		Example: "  menwik goal create auth-refactor --title \"Refactor the auth module\"\n" +
+			"  menwik goal show auth-refactor\n" +
+			"  menwik goal status auth-refactor done",
 	}
 	addAgentFlag(cmd)
 	cmd.AddCommand(newGoalCreateCmd(), newGoalListCmd(), newGoalShowCmd(), newGoalStatusCmd())
@@ -40,7 +46,9 @@ func newGoalCreateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create <slug>",
 		Short: "Create an open goal",
-		Args:  cobra.ExactArgs(1),
+		Example: "  menwik goal create auth-refactor\n" +
+			"  menwik goal create auth-refactor -t \"Refactor auth\" -d \"Done when the old middleware is gone\"",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_, s, err := openProject(cmd)
 			if err != nil {
@@ -67,7 +75,9 @@ func newGoalListCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List goals",
-		Args:  cobra.NoArgs,
+		Example: "  menwik goal list\n" +
+			"  menwik goal list --status all",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var st store.GoalStatus
 			if status != "all" {
@@ -102,9 +112,10 @@ func newGoalListCmd() *cobra.Command {
 
 func newGoalShowCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "show <slug>",
-		Short: "Print the memory page of a goal (memory/<slug>) as Markdown",
-		Args:  cobra.ExactArgs(1),
+		Use:     "show <slug>",
+		Short:   "Print the memory page of a goal (memory/<slug>) as Markdown",
+		Example: "  menwik goal show auth-refactor",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_, s, err := openProject(cmd)
 			if err != nil {
@@ -123,9 +134,10 @@ func newGoalShowCmd() *cobra.Command {
 
 func newGoalStatusCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "status <slug> <open|done|abandoned>",
-		Short: "Change the status of a goal",
-		Args:  cobra.ExactArgs(2),
+		Use:     "status <slug> <open|done|abandoned>",
+		Short:   "Change the status of a goal",
+		Example: "  menwik goal status auth-refactor done",
+		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			st, err := store.ParseGoalStatus(args[1])
 			if err != nil {

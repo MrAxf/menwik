@@ -4,8 +4,8 @@
 
 ## Estado actual
 
-- **Hito en curso:** H8 terminado (sincronización con la wiki de GitHub), sin commit y sin probar contra una wiki real, porque el repo no tiene remoto. Siguen pendientes tres comprobaciones manuales: el agente real que cierra H3 y H4, el recorrido de H5 con el teclado y H6 en Windows Terminal (sixel) y WezTerm (iTerm2), mirando también que al cerrar no quedan restos.
-- **Siguiente tarea:** probar `menwik sync github` con una wiki real (ver que se muestran los enlaces, las imágenes de `assets/` y `_Sidebar.md`, y los avisos sin credenciales y con la wiki sin inicializar) y H9. Antes de usar el binario nuevo con el `.menwik` del proyecto, recompilar `bin/menwik.exe` y reiniciar el MCP: la migración 3 hace que un binario anterior ya no pueda abrir la base.
+- **Hito en curso:** H9 implementado (README, licencia, ayuda y goreleaser). No quedan hitos por implementar; falta publicar y hacer comprobaciones manuales.
+- **Siguiente tarea:** crear el repositorio `MrAxf/menwik` en GitHub, subirlo y publicar la primera etiqueta (`v0.1.0`); después, probar `go install ...@latest` y los binarios de Releases. Comprobaciones manuales pendientes: `menwik sync github` con una wiki real (enlaces, imágenes de `assets/`, `_Sidebar.md`, y los avisos sin credenciales y con la wiki sin inicializar), un agente configurado solo con `setup` (H4), el recorrido de H5 con el teclado y H6 en Windows Terminal (sixel) y WezTerm (iTerm2). Antes de usar el binario nuevo con el `.menwik` del proyecto, recompilar `bin/menwik.exe` y reiniciar el MCP: la migración 3 hace que un binario anterior ya no pueda abrir la base.
 - **Bloqueos:** ninguno
 
 ## Objetivo
@@ -42,7 +42,9 @@ Se accede a ella desde una **TUI** (ecosistema Charm) pensada para personas y de
 | Merge | Propio, por líneas (`internal/textdiff`, compartido con el diff de `setup`), con marcadores `menwik` / `folder`. Con conflicto, los marcadores van solo a la página y el archivo no se toca hasta resolverla. Sin base común, toda diferencia es conflicto |
 | Borrados en `sync` | Se propagan si el otro lado no cambió; si cambió, gana la edición. Una carpeta vacía o ausente que ya se había sincronizado es un error, para no borrar la wiki |
 | `import` sobre páginas existentes | Si alguna tiene otro contenido no se importa nada, salvo con `--overwrite` o `--skip` |
-| Idioma | El código, la CLI y la TUI en inglés; la documentación en el idioma que se quiera |
+| Publicación | goreleaser v2 (`.goreleaser.yaml`): windows, linux y darwin en amd64 y arm64, sin CGO; `zip` en Windows y `tar.gz` en el resto. `release.yml` publica al subir una etiqueta `v*` (`goreleaser-action@v7`). La versión lleva `v`, igual que con `go install` |
+| Licencia | MIT |
+| Idioma | El código, la CLI y la TUI en inglés; la documentación en el idioma que se quiera (el README, en inglés) |
 
 ## Alcance
 
@@ -193,9 +195,9 @@ Contenido de `.menwik/`: `menwik.db`, `config.toml`, `.gitignore` y `cache/` (cl
 **Criterio de cierre:** un cambio hecho en la web de GitHub y otro hecho en local acaban sincronizados en los dos lados.
 
 ### H9: Pulido y publicación
-- [ ] README, `menwik --help` completo y un ejemplo de flujo multiagente.
+- [x] README, `menwik --help` completo y un ejemplo de flujo multiagente.
 - [x] Dogfooding: documentar menwik en su propio `.menwik`.
-- [ ] Configuración de goreleaser (binarios para windows, linux y darwin) e instalación con `go install`.
+- [x] Configuración de goreleaser (binarios para windows, linux y darwin) e instalación con `go install`.
 
 ---
 
@@ -232,6 +234,8 @@ _(Lo que surja fuera de alcance se anota aquí para decidir más adelante.)_
 - `sync` no borra de la carpeta las imágenes que ya no usa ninguna página.
 - La wiki de GitHub: solo se leen los `.md` (no `.markdown`, `.textile`…), y los enlaces a una página cuyo archivo se renombra en la web no se reescriben en las demás hasta que se editan.
 - `sync github` con `origin` por SSH usa la URL HTTPS; quien no tenga credenciales HTTPS debe poner `wiki_url` a mano. Valorar deducir la URL SSH.
+- Publicar en Homebrew, Scoop o Winget, firmar los binarios e imagen Docker.
+- Decidir si se versiona `.menwik/menwik.db`: `init` solo ignora `cache/`, pero la base es binaria, git no la puede fusionar y contiene la memoria. También los archivos `-wal` y `-shm`, que hoy no se ignoran.
 
 ## Registro de sesiones
 | Fecha | Hito | Hecho | Pendiente / notas |
@@ -247,3 +251,4 @@ _(Lo que surja fuera de alcance se anota aquí para decidir más adelante.)_
 | 2026-12-21 | H6 | Bubble Tea v2.4.1 ya trae imágenes (`View.Images`, detección, kitty/iTerm2/sixel/half-blocks): se usa en lugar de un `termimg` propio. `markdown`: `ExtractImages`, `ReplaceImages`, `AssetName` (`assets/<nombre>`, también `./` y `/`, URL-decoded), `AssetRef` (escapa espacios y paréntesis) y el helper común `replaceOutsideCode` para enlaces e imágenes. TUI: marcadores `▣ img: nombre` en el visor; `o` abre el modal (o un selector si hay varias) que ocupa el cuerpo, con nombre, píxeles, MIME, tamaño y protocolo, `←/→` para pasar de imagen y errores dentro del modal (no es asset, no existe, no se decodifica); `a` en el visor añade una imagen al final de la página (reintenta sobre la versión nueva si otro escribió entre medias) y `ctrl+o` en el editor la inserta en el cursor; nombres ocupados por otra imagen → `nombre-2.ext`; la misma imagen reutiliza su asset. `--image-protocol auto\|kitty\|iterm2\|sixel\|halfblocks` (o `$MENWIK_IMAGE_PROTOCOL`). Tests de markdown, del modal, del alta y del flag | Prueba de punta a punta en Axfterm 0.15 (teclas reales con `axf` y SendKeys, capturas de pantalla): kitty y half-blocks bien (proporción, transparencia, cambio de imagen, sin restos al cerrar, alta con `a`); sixel roto (solo se ve una franja con la parte de abajo de la imagen, en el borde inferior, y desaparecen la barra de estado y la ayuda) e iTerm2 no dibuja nada. Por eso en Axfterm se fuerza kitty (`tui.DetectImageProtocol`). Pendiente: Windows Terminal y WezTerm |
 | 2026-12-22 | H7 | Commit de H6. `internal/textdiff` (diff sacado de `agents`, `Merge3`, `Merge2`), front matter en `markdown` (`ParseDoc`/`RenderDoc`), migración 3 (`sync_state`), `PageInput.Conflict`, `DeletePageVersion`, `internal/sync` y los comandos `export`, `import [--overwrite\|--skip]` y `sync <dir>`. La memoria se escribe en un solo sentido. Las imágenes con el mismo nombre y otro contenido se numeran, y nunca se pisa un archivo ni una página que cambió durante la sincronización. Tests de cada escenario y prueba con una copia de la wiki del proyecto: `export` → `import` → `export` da carpetas idénticas | `bin/menwik.exe` sin recompilar (lo usa el MCP). `sync github` responde que aún no está disponible |
 | 2026-12-22 | H8 | Commit de H7. `internal/sync`: interfaz `layout` (carpeta y wiki), `wiki.go` (nombres planos, comentario de metadatos, enlaces, `_Sidebar.md`), `git.go` y `github.go` (clon en `.menwik/cache/github-wiki`, reintento del push, bloqueo, historial reescrito, mensajes de error), bases diferidas hasta el push, y `menwik sync github`. Tests contra un remoto bare: los dos lados, borrados, conflictos, push rechazado y fallido, colisiones de nombres, memoria y sidebar. Prueba con el binario y una copia de la wiki del proyecto | Falta la prueba con una wiki real de GitHub. `bin/menwik.exe` sin recompilar |
+| 2026-12-22 | H9 | Commit de H8. Ayuda de la CLI por grupos, con ejemplos y variables de entorno (`help_test.go` valida que los comandos y flags de los ejemplos existen). `README.md` en inglés con un ejemplo de dos agentes, `LICENSE` (MIT), `.goreleaser.yaml`, `release.yml` y la tarea `snapshot`. Los ejemplos del README, probados con la CLI y con dos `menwik mcp` a la vez. `goreleaser check` y un snapshot en una copia del repo: los 6 paquetes, sus checksums y `version` en Windows, bien. `go install ./cmd/menwik` también. Claude Code ha leído y escrito páginas de la wiki por el MCP, con lo que se cumple el criterio de cierre de H3 | Al cerrar la implementación, sin remoto, no se habían podido probar `release.yml` ni `go install ...@latest`. `bin/menwik.exe` sin recompilar |

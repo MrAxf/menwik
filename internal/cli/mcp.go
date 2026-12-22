@@ -11,7 +11,10 @@ import (
 
 func newMCPCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "mcp",
+		Use:     "mcp",
+		GroupID: groupTools,
+		Example: "  menwik mcp\n" +
+			"  menwik mcp --project /path/to/repo",
 		Short: "Run the MCP server over stdio",
 		Long: "Serve the project's wiki and shared memory to a coding agent over the Model Context\n" +
 			"Protocol, on standard input and output. Writes are recorded under $MENWIK_AGENT, or\n" +

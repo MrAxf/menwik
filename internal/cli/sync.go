@@ -14,8 +14,10 @@ import (
 
 func newExportCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "export <dir>",
-		Short: "Write the wiki to a folder of Markdown files",
+		Use:     "export <dir>",
+		GroupID: groupSync,
+		Example: "  menwik export ./wiki-backup",
+		Short:   "Write the wiki to a folder of Markdown files",
 		Long: "Write every page to <dir>/<slug>.md, with its title and tags as YAML front matter,\n" +
 			"its images to <dir>/assets/ and the shared memory to <dir>/memory/ (which import\n" +
 			"and sync never read back). Files with those names are replaced; others are left alone.",
@@ -36,7 +38,10 @@ func newExportCmd() *cobra.Command {
 func newImportCmd() *cobra.Command {
 	var overwrite, skip bool
 	cmd := &cobra.Command{
-		Use:   "import <dir>",
+		Use:     "import <dir>",
+		GroupID: groupSync,
+		Example: "  menwik import ./docs\n" +
+			"  menwik import ./docs --overwrite",
 		Short: "Create pages from a folder of Markdown files",
 		Long: "Create a page from every .md file of <dir>, with the images it shows. The slug is the\n" +
 			"path without .md, lowercased, without accents and with dashes for spaces. The title is\n" +
@@ -76,7 +81,10 @@ func newImportCmd() *cobra.Command {
 
 func newSyncCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "sync <dir>|github",
+		Use:     "sync <dir>|github",
+		GroupID: groupSync,
+		Example: "  menwik sync ./docs/wiki\n" +
+			"  menwik sync github",
 		Short: "Sync the wiki with a folder or with the GitHub wiki, both ways",
 		Long: "Copy to each side what changed on the other since the last sync, deletions included.\n" +
 			"Pages changed on both sides are merged. If the changes clash, the page keeps both\n" +

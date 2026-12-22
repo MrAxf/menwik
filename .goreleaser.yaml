@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+version: 2
+
+project_name: menwik
+
+builds:
+  - main: ./cmd/menwik
+    binary: menwik
+    env:
+      - CGO_ENABLED=0
+    goos: [windows, linux, darwin]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    # The "v" makes the version read the same as with `go install`.
+    ldflags:
+      - -s -w
+      - -X github.com/MrAxf/menwik/internal/buildinfo.Version=v{{ .Version }}
+      - -X github.com/MrAxf/menwik/internal/buildinfo.Commit={{ .ShortCommit }}
+      - -X github.com/MrAxf/menwik/internal/buildinfo.Date={{ .CommitDate }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+
+release:
+  github:
+    owner: MrAxf
+    name: menwik

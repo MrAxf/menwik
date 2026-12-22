@@ -15,6 +15,11 @@ func newMemCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "mem",
 		Short: "Add and search shared memory notes",
+		Long: "Notes are short facts, decisions, progress reports and questions that the agents of a\n" +
+			"project leave for each other. They are not edited: a new note supersedes an old one.",
+		GroupID: groupContent,
+		Example: "  menwik mem add --type decision \"Sessions are stored in Redis\"\n" +
+			"  menwik mem search redis",
 	}
 	addAgentFlag(cmd)
 	cmd.AddCommand(newMemAddCmd(), newMemSearchCmd())
@@ -33,6 +38,10 @@ func newMemAddCmd() *cobra.Command {
 		Long: "Add a note of type fact, decision, progress or question, optionally to a goal.\n" +
 			"The text is the arguments joined by spaces, or standard input when it is \"-\".\n" +
 			"--supersedes marks older notes as obsolete.",
+		Example: "  menwik mem add \"The staging database is read-only\"\n" +
+			"  menwik mem add -g auth-refactor -t decision --tag auth \"Use JWT for sessions\"\n" +
+			"  menwik mem add -t decision --supersedes 12 \"Use opaque tokens instead of JWT\"\n" +
+			"  git log -5 --oneline | menwik mem add -t progress -",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			content := strings.Join(args, " ")
@@ -83,6 +92,9 @@ func newMemSearchCmd() *cobra.Command {
 		Short: "Search memory notes",
 		Long: "Full-text search over the notes, sorted by relevance. Without a query, list the\n" +
 			"notes that pass the filters, newest first. Superseded notes are hidden unless --all.",
+		Example: "  menwik mem search tokens\n" +
+			"  menwik mem search --goal auth-refactor --type decision\n" +
+			"  menwik mem search --all --limit 50",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			f.Type = store.MemoryType(typ)
 			_, s, err := openProject(cmd)

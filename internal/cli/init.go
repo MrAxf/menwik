@@ -10,7 +10,10 @@ import (
 
 func newInitCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "init",
+		Use:     "init",
+		GroupID: groupStart,
+		Example: "  menwik init\n" +
+			"  menwik init --project ../other-repo",
 		Short: "Create .menwik/ in the project directory",
 		Long: "Create .menwik/ (database, config.toml and .gitignore) in the current directory,\n" +
 			"or in the one given with --project. Running it again keeps the existing data.\n" +

@@ -10,7 +10,10 @@ func newReindexCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "reindex",
 		Short: "Rebuild the full-text index and the page links",
-		Args:  cobra.NoArgs,
+		Long: "Rebuild the full-text index and the page links from the stored pages and notes. They\n" +
+			"are kept up to date on every write, so this is only a repair tool.",
+		GroupID: groupTools,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			_, s, err := openProject(cmd)
 			if err != nil {

@@ -19,7 +19,12 @@ func newSetupCmd() *cobra.Command {
 		dryRun bool
 	)
 	cmd := &cobra.Command{
-		Use:   "setup",
+		Use:     "setup",
+		GroupID: groupStart,
+		Example: "  menwik setup --dry-run\n" +
+			"  menwik setup --agents claude,codex\n" +
+			"  menwik setup --scope user\n" +
+			"  menwik setup --remove",
 		Short: "Register the menwik MCP server in your coding agents",
 		Long: "Register `menwik mcp` as an MCP server in each coding agent and add a menwik section,\n" +
 			"between <!-- menwik:start --> and <!-- menwik:end --> markers, to its instructions file.\n" +
