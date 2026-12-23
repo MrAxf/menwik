@@ -30,21 +30,31 @@ type SearchResult struct {
 	MemoryType MemoryType
 }
 
+// SearchFilter narrows a search. With a prefix or tags only pages are
+// searched, not memory notes.
+type SearchFilter struct {
+	Prefix string   // only pages whose slug starts with this
+	Tags   []string // only pages that have all these tags
+	Limit  int      // 20 when it is not positive
+}
+
+func (f SearchFilter) pagesOnly() bool {
+	return strings.TrimSpace(f.Prefix) != "" || len(normalizeTags(f.Tags)) > 0
+}
+
 // Search runs a full-text search over the wiki pages and the current (not
 // superseded) memory notes. Every word of query must match; a word ending in
-// * matches as a prefix. Results of both kinds are merged by relevance.
-func (s *Store) Search(ctx context.Context, query string, limit int) ([]SearchResult, error) {
-	if ftsQuery(query) == "" {
-		return nil, nil
+// * matches as a prefix. Results of both kinds are merged by relevance. An
+// empty query with a prefix or tags lists the pages that pass the filter.
+func (s *Store) Search(ctx context.Context, query string, f SearchFilter) ([]SearchResult, error) {
+	if f.Limit <= 0 {
+		f.Limit = 20
 	}
-	if limit <= 0 {
-		limit = 20
+	out, err := s.SearchPages(ctx, query, f)
+	if err != nil || f.pagesOnly() || ftsQuery(query) == "" {
+		return out, err
 	}
-	out, err := s.SearchPages(ctx, query, limit)
-	if err != nil {
-		return nil, err
-	}
-	mems, err := s.SearchMemories(ctx, query, MemoryFilter{Limit: limit})
+	mems, err := s.SearchMemories(ctx, query, MemoryFilter{Limit: f.Limit})
 	if err != nil {
 		return nil, err
 	}
@@ -64,26 +74,42 @@ func (s *Store) Search(ctx context.Context, query string, limit int) ([]SearchRe
 		out = append(out, r)
 	}
 	slices.SortStableFunc(out, func(a, b SearchResult) int { return cmp.Compare(a.Rank, b.Rank) })
-	if len(out) > limit {
-		out = out[:limit]
+	if len(out) > f.Limit {
+		out = out[:f.Limit]
 	}
 	return out, nil
 }
 
-// SearchPages runs a full-text search over page titles and contents only,
-// with title matches weighted higher.
-func (s *Store) SearchPages(ctx context.Context, query string, limit int) ([]SearchResult, error) {
+// SearchPages runs a full-text search over page titles, tags and contents
+// only, with title and tag matches weighted higher.
+func (s *Store) SearchPages(ctx context.Context, query string, f SearchFilter) ([]SearchResult, error) {
 	match := ftsQuery(query)
-	if match == "" {
+	if match == "" && !f.pagesOnly() {
 		return nil, nil
 	}
-	if limit <= 0 {
-		limit = 20
+	if f.Limit <= 0 {
+		f.Limit = 20
 	}
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT p.slug, p.title, snippet(pages_fts, -1, '[', ']', '…', 12), bm25(pages_fts, 10.0, 1.0) AS rank
-		 FROM pages_fts JOIN pages p ON p.id = pages_fts.rowid
-		 WHERE pages_fts MATCH ? ORDER BY rank LIMIT ?`, match, limit)
+	var (
+		where []string
+		args  []any
+	)
+	sqlText := `SELECT p.slug, p.title, '', 0.0 FROM pages p`
+	order := "p.slug"
+	if match != "" {
+		sqlText = `SELECT p.slug, p.title, snippet(pages_fts, -1, '[', ']', '…', 12), bm25(pages_fts, 10.0, 1.0, 5.0) AS rank
+			FROM pages_fts JOIN pages p ON p.id = pages_fts.rowid`
+		order = "rank"
+		where, args = append(where, "pages_fts MATCH ?"), append(args, match)
+	}
+	if prefix := strings.ToLower(strings.TrimSpace(f.Prefix)); prefix != "" {
+		where, args = append(where, "substr(p.slug, 1, length(?)) = ?"), append(args, prefix, prefix)
+	}
+	for _, t := range normalizeTags(f.Tags) {
+		where, args = append(where, "EXISTS (SELECT 1 FROM page_tags WHERE page_id = p.id AND tag = ?)"), append(args, t)
+	}
+	sqlText += " WHERE " + strings.Join(where, " AND ") + " ORDER BY " + order + " LIMIT ?"
+	rows, err := s.db.QueryContext(ctx, sqlText, append(args, f.Limit)...)
 	if err != nil {
 		return nil, err
 	}

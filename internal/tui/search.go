@@ -78,7 +78,7 @@ func (s *search) update(m *model, msg tea.Msg) tea.Cmd {
 }
 
 func (s *search) run(m *model) {
-	s.results, s.err = m.s.Search(m.ctx, s.query, searchLimit)
+	s.results, s.err = m.s.Search(m.ctx, s.query, store.SearchFilter{Limit: searchLimit})
 	s.cursor = 0
 }
 

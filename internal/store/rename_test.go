@@ -44,7 +44,7 @@ func TestRenamePage(t *testing.T) {
 	if refs, _ := s.Backlinks(ctx, "home"); len(refs) != 0 {
 		t.Errorf("backlinks of home = %+v", refs)
 	}
-	if res, _ := s.SearchPages(ctx, "start", 10); len(res) == 0 || res[0].Slug != "index" {
+	if res, _ := s.SearchPages(ctx, "start", SearchFilter{Limit: 10}); len(res) == 0 || res[0].Slug != "index" {
 		t.Errorf("search after rename = %+v", res)
 	}
 

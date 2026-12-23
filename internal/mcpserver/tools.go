@@ -19,21 +19,29 @@ type tools struct {
 // goalNotesLimit bounds the notes goal_get returns.
 const goalNotesLimit = 500
 
+// Default sizes of the lists the tools return. A wiki can have thousands of
+// pages, and everything a tool returns goes into the agent's context.
+const (
+	searchLimit    = 20
+	listLimit      = 100
+	backlinksLimit = 20
+)
+
 func (t *tools) register(srv *mcp.Server) {
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "wiki_search",
-		Description: "Full-text search over the wiki pages and the current memory notes, best matches first. Every word must match; a word ending in * matches as a prefix. Matched terms in snippets are wrapped in [ ].",
+		Description: "Full-text search over the wiki pages (title, tags and content) and the current memory notes, best matches first. Every word must match; a word ending in * matches as a prefix. Matched terms in snippets are wrapped in [ ]. Narrow large wikis with prefix and tags, which search only pages; with them query may be empty to list the pages that match.",
 		Annotations: readOnly,
 	}, t.wikiSearch)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "wiki_read",
-		Description: "Read a wiki page: its content, tags, version (pass it as expected_version to wiki_write) and the pages that link to it. Pages under memory/ are generated from the goals and notes.",
+		Description: "Read a wiki page: its content, tags, version (pass it as expected_version to wiki_write) and the pages that link to it (the first backlinks_limit). Pages under memory/ are generated from the goals and notes.",
 		Annotations: readOnly,
 	}, t.wikiRead)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "wiki_list",
-		Description: "List the wiki pages whose slug starts with prefix (all pages when it is empty), sorted by slug, including the read-only memory pages.",
+		Description: "List the wiki pages whose slug starts with prefix (all pages when it is empty), sorted by slug, including the read-only memory pages. Returns at most limit pages; total says how many there are.",
 		Annotations: readOnly,
 	}, t.wikiList)
 	mcp.AddTool(srv, &mcp.Tool{
@@ -85,8 +93,10 @@ func formatTime(t time.Time) string {
 // --- wiki_search ---
 
 type searchIn struct {
-	Query string `json:"query" jsonschema:"words to search for; a word ending in * matches as a prefix"`
-	Limit int    `json:"limit,omitempty" jsonschema:"maximum number of results (default 20)"`
+	Query  string   `json:"query,omitempty" jsonschema:"words to search for; a word ending in * matches as a prefix. Required unless prefix or tags are given"`
+	Prefix string   `json:"prefix,omitempty" jsonschema:"only pages whose slug starts with this"`
+	Tags   []string `json:"tags,omitempty" jsonschema:"only pages that have all these tags"`
+	Limit  int      `json:"limit,omitempty" jsonschema:"maximum number of results (default 20)"`
 }
 
 type searchResult struct {
@@ -100,14 +110,22 @@ type searchResult struct {
 
 type searchOut struct {
 	Results []searchResult `json:"results"`
+	More    bool           `json:"more,omitempty" jsonschema:"there are more results than limit: raise it or narrow the search"`
 }
 
 func (t *tools) wikiSearch(ctx context.Context, _ *mcp.CallToolRequest, in searchIn) (*mcp.CallToolResult, searchOut, error) {
-	res, err := t.store.Search(ctx, in.Query, in.Limit)
+	if in.Limit <= 0 {
+		in.Limit = searchLimit
+	}
+	// One more than asked, to know whether something was left out.
+	res, err := t.store.Search(ctx, in.Query, store.SearchFilter{Prefix: in.Prefix, Tags: in.Tags, Limit: in.Limit + 1})
 	if err != nil {
 		return nil, searchOut{}, toolError(err)
 	}
 	out := searchOut{Results: []searchResult{}}
+	if len(res) > in.Limit {
+		res, out.More = res[:in.Limit], true
+	}
 	for _, r := range res {
 		out.Results = append(out.Results, searchResult{
 			Kind: string(r.Kind), Slug: r.Slug, Title: r.Title, Snippet: r.Snippet,
@@ -120,7 +138,8 @@ func (t *tools) wikiSearch(ctx context.Context, _ *mcp.CallToolRequest, in searc
 // --- wiki_read ---
 
 type readIn struct {
-	Slug string `json:"slug" jsonschema:"page slug, e.g. arch/storage or memory/<goal>"`
+	Slug           string `json:"slug" jsonschema:"page slug, e.g. arch/storage or memory/<goal>"`
+	BacklinksLimit int    `json:"backlinks_limit,omitempty" jsonschema:"maximum number of backlinks (default 20)"`
 }
 
 type pageRef struct {
@@ -139,6 +158,8 @@ type pageOut struct {
 	UpdatedAt string    `json:"updated_at,omitempty"`
 	UpdatedBy string    `json:"updated_by,omitempty"`
 	Backlinks []pageRef `json:"backlinks,omitempty" jsonschema:"pages that link to this one with [[slug]]"`
+	// BacklinksTotal is set only when some backlinks were left out.
+	BacklinksTotal int `json:"backlinks_total,omitempty" jsonschema:"how many pages link to this one, when backlinks does not hold them all"`
 }
 
 func (t *tools) wikiRead(ctx context.Context, _ *mcp.CallToolRequest, in readIn) (*mcp.CallToolResult, pageOut, error) {
@@ -154,6 +175,13 @@ func (t *tools) wikiRead(ctx context.Context, _ *mcp.CallToolRequest, in readIn)
 		Slug: p.Slug, Title: p.Title, Content: p.Content, Tags: p.Tags, Version: p.Version,
 		ReadOnly: p.ReadOnly, Conflict: p.Conflict, UpdatedAt: formatTime(p.UpdatedAt), UpdatedBy: p.UpdatedBy,
 	}
+	if in.BacklinksLimit <= 0 {
+		in.BacklinksLimit = backlinksLimit
+	}
+	if len(links) > in.BacklinksLimit {
+		out.BacklinksTotal = len(links)
+		links = links[:in.BacklinksLimit]
+	}
 	for _, l := range links {
 		out.Backlinks = append(out.Backlinks, pageRef{Slug: l.Slug, Title: l.Title})
 	}
@@ -164,6 +192,8 @@ func (t *tools) wikiRead(ctx context.Context, _ *mcp.CallToolRequest, in readIn)
 
 type listIn struct {
 	Prefix string `json:"prefix,omitempty" jsonschema:"only pages whose slug starts with this"`
+	Limit  int    `json:"limit,omitempty" jsonschema:"maximum number of pages (default 100)"`
+	Offset int    `json:"offset,omitempty" jsonschema:"how many pages to skip, to read the next part"`
 }
 
 type pageSummary struct {
@@ -177,6 +207,7 @@ type pageSummary struct {
 
 type listOut struct {
 	Pages []pageSummary `json:"pages"`
+	Total int           `json:"total" jsonschema:"how many pages match the prefix; more than returned when limit cut the list"`
 }
 
 func (t *tools) wikiList(ctx context.Context, _ *mcp.CallToolRequest, in listIn) (*mcp.CallToolResult, listOut, error) {
@@ -184,7 +215,12 @@ func (t *tools) wikiList(ctx context.Context, _ *mcp.CallToolRequest, in listIn)
 	if err != nil {
 		return nil, listOut{}, toolError(err)
 	}
-	out := listOut{Pages: []pageSummary{}}
+	if in.Limit <= 0 {
+		in.Limit = listLimit
+	}
+	out := listOut{Pages: []pageSummary{}, Total: len(pages)}
+	pages = pages[min(max(in.Offset, 0), len(pages)):]
+	pages = pages[:min(in.Limit, len(pages))]
 	for _, p := range pages {
 		out.Pages = append(out.Pages, pageSummary{
 			Slug: p.Slug, Title: p.Title, Version: p.Version, ReadOnly: p.ReadOnly,

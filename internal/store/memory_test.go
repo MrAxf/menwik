@@ -192,7 +192,7 @@ func TestUnifiedSearch(t *testing.T) {
 	n := mustAdd(t, s, MemoryInput{Goal: "login", Type: MemoryDecision, Content: "Tokens expire after an hour."})
 	mustAdd(t, s, MemoryInput{Type: MemoryFact, Content: "Loose tokens note."})
 
-	res, err := s.Search(ctx, "tokens", 10)
+	res, err := s.Search(ctx, "tokens", SearchFilter{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestUnifiedSearch(t *testing.T) {
 	if r, ok := got["memory:memory"]; !ok || r.Title != "Memory" {
 		t.Errorf("loose note: %+v", res)
 	}
-	if res, _ := s.Search(ctx, "tokens", 2); len(res) != 2 {
+	if res, _ := s.Search(ctx, "tokens", SearchFilter{Limit: 2}); len(res) != 2 {
 		t.Errorf("limit: %+v", res)
 	}
 	for i := 1; i < len(res); i++ {

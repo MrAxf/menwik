@@ -246,7 +246,7 @@ func TestSearch(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.query, func(t *testing.T) {
-			res, err := s.Search(ctx, tt.query, 10)
+			res, err := s.Search(ctx, tt.query, SearchFilter{Limit: 10})
 			if err != nil {
 				t.Fatalf("search: %v", err)
 			}
@@ -260,7 +260,7 @@ func TestSearch(t *testing.T) {
 		})
 	}
 
-	res, _ := s.Search(ctx, "wal", 10)
+	res, _ := s.Search(ctx, "wal", SearchFilter{Limit: 10})
 	if len(res) != 1 || !strings.Contains(res[0].Snippet, "[WAL]") {
 		t.Errorf("snippet = %+v", res)
 	}
@@ -270,13 +270,13 @@ func TestSearch(t *testing.T) {
 	if _, err := s.UpdatePage(ctx, PageInput{Slug: "notes", Content: "now about kittens"}, p.Version); err != nil {
 		t.Fatal(err)
 	}
-	if res, _ := s.Search(ctx, "kittens", 10); len(res) != 1 {
+	if res, _ := s.Search(ctx, "kittens", SearchFilter{Limit: 10}); len(res) != 1 {
 		t.Errorf("after update: %+v", res)
 	}
 	if err := s.DeletePage(ctx, "notes"); err != nil {
 		t.Fatal(err)
 	}
-	if res, _ := s.Search(ctx, "kittens", 10); len(res) != 0 {
+	if res, _ := s.Search(ctx, "kittens", SearchFilter{Limit: 10}); len(res) != 0 {
 		t.Errorf("after delete: %+v", res)
 	}
 }
@@ -300,7 +300,7 @@ func TestReindex(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if res, _ := s.Search(ctx, "alpha", 10); len(res) != 0 {
+	if res, _ := s.Search(ctx, "alpha", SearchFilter{Limit: 10}); len(res) != 0 {
 		t.Fatalf("index not broken: %+v", res)
 	}
 
@@ -308,7 +308,7 @@ func TestReindex(t *testing.T) {
 	if err != nil || stats != (ReindexStats{Pages: 2, Memories: 1}) {
 		t.Fatalf("reindex = %+v, %v", stats, err)
 	}
-	if res, _ := s.Search(ctx, "alpha", 10); len(res) != 2 {
+	if res, _ := s.Search(ctx, "alpha", SearchFilter{Limit: 10}); len(res) != 2 {
 		t.Errorf("search after reindex: %+v", res)
 	}
 	if refs, _ := s.Backlinks(ctx, "b"); len(refs) != 1 {

@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -281,4 +282,56 @@ func TestAssetGet(t *testing.T) {
 		t.Fatalf("embedded = %+v", emb)
 	}
 	wantError(t, call(t, cs, "asset_get", map[string]any{"name": "nope.png"}, nil), "not found")
+}
+
+// Lists are cut by default, and say so: they go into the agent's context.
+func TestListsAreBounded(t *testing.T) {
+	s := openStore(t)
+	for i := range 130 {
+		_, err := s.CreatePage(context.Background(), store.PageInput{
+			Slug: fmt.Sprintf("obj/%03d", i), Content: "thing [[guide]]", Tags: []string{"part"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.CreatePage(context.Background(), store.PageInput{Slug: "guide", Content: "how to"}); err != nil {
+		t.Fatal(err)
+	}
+	cs := connect(t, s, Options{}, "test-agent")
+
+	var p pageOut
+	call(t, cs, "wiki_read", map[string]any{"slug": "guide"}, &p)
+	if len(p.Backlinks) != 20 || p.BacklinksTotal != 130 {
+		t.Errorf("backlinks = %d of %d", len(p.Backlinks), p.BacklinksTotal)
+	}
+	p = pageOut{}
+	call(t, cs, "wiki_read", map[string]any{"slug": "guide", "backlinks_limit": 200}, &p)
+	if len(p.Backlinks) != 130 || p.BacklinksTotal != 0 {
+		t.Errorf("all backlinks = %d of %d", len(p.Backlinks), p.BacklinksTotal)
+	}
+
+	var l listOut
+	call(t, cs, "wiki_list", map[string]any{"prefix": "obj/"}, &l)
+	if len(l.Pages) != 100 || l.Total != 130 {
+		t.Errorf("list = %d of %d", len(l.Pages), l.Total)
+	}
+	call(t, cs, "wiki_list", map[string]any{"prefix": "obj/", "offset": 125}, &l)
+	if len(l.Pages) != 5 || l.Pages[0].Slug != "obj/125" {
+		t.Errorf("second part = %+v", l.Pages)
+	}
+	call(t, cs, "wiki_list", map[string]any{"prefix": "obj/", "offset": 999}, &l)
+	if len(l.Pages) != 0 || l.Total != 130 {
+		t.Errorf("past the end = %+v", l)
+	}
+
+	var r searchOut
+	call(t, cs, "wiki_search", map[string]any{"query": "part", "limit": 130}, &r)
+	if len(r.Results) != 130 || r.More {
+		t.Errorf("exact limit = %d, more %v", len(r.Results), r.More)
+	}
+	r = searchOut{}
+	call(t, cs, "wiki_search", map[string]any{"tags": []string{"part"}, "prefix": "obj/", "limit": 5}, &r)
+	if len(r.Results) != 5 || !r.More {
+		t.Errorf("tag search = %d, more %v", len(r.Results), r.More)
+	}
 }

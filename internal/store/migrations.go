@@ -129,6 +129,35 @@ CREATE TABLE sync_state (
 	PRIMARY KEY (target, key)
 ) WITHOUT ROWID;
 `,
+	// 4: page tags in the full-text index. pages.tags mirrors page_tags as
+	// space-separated text, because an external content index can only read
+	// columns of its content table.
+	`
+ALTER TABLE pages ADD COLUMN tags TEXT NOT NULL DEFAULT '';
+DROP TRIGGER pages_fts_ai;
+DROP TRIGGER pages_fts_ad;
+DROP TRIGGER pages_fts_au;
+DROP TABLE pages_fts;
+UPDATE pages SET tags = coalesce((SELECT group_concat(tag, ' ') FROM page_tags WHERE page_id = pages.id), '');
+
+CREATE VIRTUAL TABLE pages_fts USING fts5(
+	title, content, tags,
+	content='pages', content_rowid='id',
+	tokenize='unicode61 remove_diacritics 2'
+);
+INSERT INTO pages_fts(pages_fts) VALUES ('rebuild');
+
+CREATE TRIGGER pages_fts_ai AFTER INSERT ON pages BEGIN
+	INSERT INTO pages_fts(rowid, title, content, tags) VALUES (new.id, new.title, new.content, new.tags);
+END;
+CREATE TRIGGER pages_fts_ad AFTER DELETE ON pages BEGIN
+	INSERT INTO pages_fts(pages_fts, rowid, title, content, tags) VALUES ('delete', old.id, old.title, old.content, old.tags);
+END;
+CREATE TRIGGER pages_fts_au AFTER UPDATE OF title, content, tags ON pages BEGIN
+	INSERT INTO pages_fts(pages_fts, rowid, title, content, tags) VALUES ('delete', old.id, old.title, old.content, old.tags);
+	INSERT INTO pages_fts(rowid, title, content, tags) VALUES (new.id, new.title, new.content, new.tags);
+END;
+`,
 }
 
 // SchemaVersion is the user_version of a fully migrated database.

@@ -5,7 +5,7 @@
 ## Estado actual
 
 - **Hito en curso:** ninguno. H0–H9 están implementados y la v0.1.0 está publicada en <https://github.com/MrAxf/menwik>. Quedan comprobaciones manuales.
-- **Siguiente tarea:** comprobaciones manuales pendientes: `menwik sync github` con una wiki real (enlaces, imágenes de `assets/`, `_Sidebar.md`, y los avisos sin credenciales y con la wiki sin inicializar), un agente configurado solo con `setup` (H4), el recorrido de H5 con el teclado y H6 en Windows Terminal (sixel) y WezTerm (iTerm2). Antes de usar el binario nuevo con el `.menwik` del proyecto, recompilar `bin/menwik.exe` y reiniciar el MCP: la migración 3 hace que un binario anterior ya no pueda abrir la base.
+- **Siguiente tarea:** comprobaciones manuales pendientes: `menwik sync github` con una wiki real (enlaces, imágenes de `assets/`, `_Sidebar.md`, y los avisos sin credenciales y con la wiki sin inicializar), un agente configurado solo con `setup` (H4), el recorrido de H5 con el teclado y H6 en Windows Terminal (sixel) y WezTerm (iTerm2). Antes de usar el binario nuevo con el `.menwik` del proyecto, recompilar `bin/menwik.exe` y reiniciar el MCP: las migraciones 3 y 4 hacen que un binario anterior ya no pueda abrir la base.
 - **Bloqueos:** ninguno
 
 ## Objetivo
@@ -94,16 +94,17 @@ Contenido de `.menwik/`: `menwik.db`, `config.toml`, `.gitignore` y `cache/` (cl
 ### Esquema (resumen)
 - `pages(id, slug UNIQUE, title, content, version, conflict, created_at, updated_at, updated_by)`
 - `page_revisions(page_id, version, content, updated_at, updated_by)`, con poda a N revisiones.
+- `pages.tags`: copia de `page_tags` separada por espacios (migración 4), solo para que la lea el índice FTS.
 - `page_tags(page_id, tag)` y `links(from_page_id, to_slug)`
 - `assets(id, name UNIQUE, mime, sha256, data BLOB, created_at)`
 - `goals(id, slug UNIQUE, title, description, status[open|done|abandoned], created_by, timestamps)`
 - `memories(id, goal_id NULL, type, content, tags, agent, created_at, superseded_by NULL)`; `tags` separadas por espacios.
-- `pages_fts(title, content)` y `memories_fts(content, tags)`: FTS5 con *external content* y triggers.
+- `pages_fts(title, content, tags)` y `memories_fts(content, tags)`: FTS5 con *external content* y triggers.
 - Páginas virtuales de solo lectura: `memory` (índice de objetivos y notas sin objetivo) y `memory/<goal>`; el prefijo `memory` está reservado.
 - `sync_state(target, key, base_hash, base_content)`: base del merge a tres bandas para la sincronización de carpeta y de GitHub.
 
 ### Herramientas MCP
-`wiki_search`, `wiki_read` (devuelve el contenido, la versión y los backlinks), `wiki_list(prefix)`, `wiki_write(slug, title, content, tags, expected_version)`, `memory_add`, `memory_search`, `goal_create`, `goal_list`, `goal_get` (el objetivo con sus notas), `goal_set_status` y `asset_get` (devuelve ImageContent). Las instrucciones del servidor explican el flujo: buscar antes de escribir, registrar decisiones como memoria y documentar lo estable en la wiki.
+`wiki_search(query, prefix, tags, limit)`, `wiki_read` (devuelve el contenido, la versión y los primeros `backlinks_limit` backlinks), `wiki_list(prefix, limit, offset)`, `wiki_write(slug, title, content, tags, expected_version)`, `memory_add`, `memory_search`, `goal_create`, `goal_list`, `goal_get` (el objetivo con sus notas), `goal_set_status` y `asset_get` (devuelve ImageContent). Las instrucciones del servidor explican el flujo: buscar antes de escribir, registrar decisiones como memoria y documentar lo estable en la wiki.
 
 ---
 
@@ -253,3 +254,4 @@ _(Lo que surja fuera de alcance se anota aquí para decidir más adelante.)_
 | 2026-12-22 | H8 | Commit de H7. `internal/sync`: interfaz `layout` (carpeta y wiki), `wiki.go` (nombres planos, comentario de metadatos, enlaces, `_Sidebar.md`), `git.go` y `github.go` (clon en `.menwik/cache/github-wiki`, reintento del push, bloqueo, historial reescrito, mensajes de error), bases diferidas hasta el push, y `menwik sync github`. Tests contra un remoto bare: los dos lados, borrados, conflictos, push rechazado y fallido, colisiones de nombres, memoria y sidebar. Prueba con el binario y una copia de la wiki del proyecto | Falta la prueba con una wiki real de GitHub. `bin/menwik.exe` sin recompilar |
 | 2026-12-22 | H9 | Commit de H8. Ayuda de la CLI por grupos, con ejemplos y variables de entorno (`help_test.go` valida que los comandos y flags de los ejemplos existen). `README.md` en inglés con un ejemplo de dos agentes, `LICENSE` (MIT), `.goreleaser.yaml`, `release.yml` y la tarea `snapshot`. Los ejemplos del README, probados con la CLI y con dos `menwik mcp` a la vez. `goreleaser check` y un snapshot en una copia del repo: los 6 paquetes, sus checksums y `version` en Windows, bien. `go install ./cmd/menwik` también. Claude Code ha leído y escrito páginas de la wiki por el MCP, con lo que se cumple el criterio de cierre de H3 | Al cerrar la implementación, sin remoto, no se habían podido probar `release.yml` ni `go install ...@latest`. `bin/menwik.exe` sin recompilar |
 | 2026-12-22 | Publicación | Repositorio público `MrAxf/menwik` (solo `main`) y v0.1.0 con los 6 paquetes. Historial reescrito con el autor MrAxf (noreply). CI en verde en linux y windows tras subir golangci-lint a v2.16 y fijar LF en los `.go`. Probados `go install ...@latest` y los binarios de Releases en Windows y Linux (WSL) | Las comprobaciones manuales de **Siguiente tarea** |
+| 2026-12-23 | Wikis grandes | Mejoras tras usar menwik con una wiki de 5.960 páginas: las etiquetas entran en el índice (migración 4), `wiki_search` y `menwik search` filtran por prefijo y etiquetas (con filtro, la consulta puede ir vacía), y `wiki_search`, `wiki_list` y `wiki_read` acotan sus listas y avisan si falta algo (`more`, `total`, `backlinks_total`). Tests de filtros, migración desde el esquema 3 y topes. Probado con una copia de esa wiki: migra en 1,4 s | Sin commit ni versión nueva. golangci-lint no está instalado aquí, solo `go vet` y `gofmt` |

@@ -90,6 +90,10 @@ func normalizeTags(tags []string) []string {
 	return slices.Compact(out)
 }
 
+// tagText is the value of pages.tags, the copy of the tags that the full-text
+// index reads.
+func tagText(tags []string) string { return strings.Join(normalizeTags(tags), " ") }
+
 // SavePage creates the page when expectedVersion is 0 and updates it
 // otherwise.
 func (s *Store) SavePage(ctx context.Context, in PageInput, expectedVersion int64) (*Page, error) {
@@ -114,9 +118,9 @@ func (s *Store) CreatePage(ctx context.Context, in PageInput) (*Page, error) {
 	var page *Page
 	err = s.withTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
-			`INSERT INTO pages (slug, title, content, version, conflict, created_at, updated_at, updated_by)
-			 VALUES (?, ?, ?, 1, ?, ?, ?, ?) ON CONFLICT(slug) DO NOTHING`,
-			slug, title, in.Content, in.Conflict, ts, ts, in.Author)
+			`INSERT INTO pages (slug, title, content, tags, version, conflict, created_at, updated_at, updated_by)
+			 VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?) ON CONFLICT(slug) DO NOTHING`,
+			slug, title, in.Content, tagText(in.Tags), in.Conflict, ts, ts, in.Author)
 		if err != nil {
 			return err
 		}
@@ -163,9 +167,9 @@ func (s *Store) UpdatePage(ctx context.Context, in PageInput, expectedVersion in
 		// Saving a page resolves its sync conflict, unless the write is the
 		// sync's own: the editor has seen the markers and chosen what to keep.
 		res, err := tx.ExecContext(ctx,
-			`UPDATE pages SET title = ?, content = ?, version = version + 1, conflict = ?, updated_at = ?, updated_by = ?
+			`UPDATE pages SET title = ?, content = ?, tags = ?, version = version + 1, conflict = ?, updated_at = ?, updated_by = ?
 			 WHERE id = ? AND version = ?`,
-			title, in.Content, in.Conflict, now(), in.Author, cur.ID, expectedVersion)
+			title, in.Content, tagText(in.Tags), in.Conflict, now(), in.Author, cur.ID, expectedVersion)
 		if err != nil {
 			return err
 		}
